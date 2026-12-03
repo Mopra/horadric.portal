@@ -1,0 +1,157 @@
+/* The cards of a Folio that wait on the human: ask, question and plan.
+   The look of crates/horadric-ui/src/folio/cards.rs, made for a thumb:
+   every control at least 44px tall, rows that wrap rather than shrink. */
+
+.fc-card,
+.fc-card * { box-sizing: border-box; }
+.fc-card {
+  margin: 8px 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--hd-surface);
+  border: 1px solid var(--hd-bevel-light);
+  color: var(--hd-text);
+  font: 15px/1.5 var(--hd-ui);
+  overflow-wrap: anywhere;
+}
+.fc-card.fc-waiting { border-color: var(--hd-waiting); }
+
+.fc-title { font-weight: 600; font-size: 16px; color: var(--hd-text); margin-bottom: 6px; }
+.fc-summary { color: var(--hd-dim); margin-bottom: 8px; }
+.fc-asked { color: var(--hd-dim); margin-bottom: 4px; }
+.fc-note { color: var(--hd-legend); font-size: 13px; margin-top: 8px; }
+.fc-error { color: var(--hd-error); font-size: 13px; margin-top: 8px; }
+
+.fc-shown,
+.fc-preview {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--hd-well);
+  color: var(--hd-read);
+  font: 13px/1.45 var(--hd-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.fc-preview { margin: 8px 0 0; max-height: 240px; overflow-y: auto; }
+
+.fc-link {
+  display: block;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--hd-accent);
+  font: 13px var(--hd-ui);
+  text-align: left;
+}
+
+.fc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+.fc-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 8px;
+  border: 1px solid var(--hd-dim);
+  background: transparent;
+  color: var(--hd-text);
+  font: 600 15px var(--hd-ui);
+}
+.fc-btn.fc-primary { background: var(--hd-text); border-color: var(--hd-text); color: var(--hd-plate); }
+.fc-btn:active:not(:disabled) { background: var(--hd-hover); }
+.fc-btn.fc-primary:active:not(:disabled) { background: var(--hd-read); }
+.fc-btn:disabled { opacity: 0.4; cursor: default; }
+.fc-btn:focus-visible,
+.fc-opt:focus-visible,
+.fc-link:focus-visible { outline: 2px solid var(--hd-accent); outline-offset: 2px; }
+
+.fc-field {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hd-bevel-light);
+  background: var(--hd-well);
+  color: var(--hd-text);
+  font: 16px/1.4 var(--hd-ui); /* 16px keeps iOS from zooming in */
+  resize: vertical;
+}
+.fc-field::placeholder { color: var(--hd-legend); }
+.fc-field:focus { outline: none; border-color: var(--hd-accent-dim); }
+
+/* Questions */
+.fc-q + .fc-q { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hd-bevel-light); }
+.fc-qhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.fc-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hd-dim);
+  background: var(--hd-hover);
+}
+.fc-chip.fc-on { color: var(--hd-accent); background: var(--hd-accent-faint); }
+.fc-step { font-size: 12px; color: var(--hd-legend); }
+
+.fc-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.fc-opt {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--hd-bevel-light);
+  background: var(--hd-press);
+  color: var(--hd-text);
+  font: 15px/1.4 var(--hd-ui);
+  text-align: left;
+}
+.fc-opt.fc-on { border-color: var(--hd-accent-dim); background: var(--hd-accent-faint); }
+.fc-opt:disabled { cursor: default; }
+.fc-optop { display: flex; align-items: flex-start; gap: 10px; }
+.fc-label { flex: 1; min-width: 0; }
+.fc-box {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 50%;
+  border: 2px solid var(--hd-legend);
+}
+.fc-box.fc-multi { border-radius: 4px; }
+.fc-on .fc-box { border-color: var(--hd-accent); background: var(--hd-accent); box-shadow: inset 0 0 0 3px var(--hd-surface); }
+.fc-on .fc-box.fc-multi { box-shadow: inset 0 0 0 2px var(--hd-surface); }
+.fc-badge {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--hd-done);
+  border: 1px solid var(--hd-done);
+}
+.fc-desc { display: block; margin: 3px 0 0 28px; color: var(--hd-dim); font-size: 13px; }
+.fc-opt .fc-preview { margin-left: 28px; }
+.fc-qfoot { margin-top: 12px; }
+.fc-progress { font-size: 13px; color: var(--hd-legend); }
+
+/* Settled */
+.fc-outcome { display: flex; align-items: flex-start; gap: 8px; margin-top: 8px; color: var(--hd-dim); }
+.fc-outcome.fc-strong { color: var(--hd-text); }
+.fc-mark { flex: none; width: 16px; text-align: center; font-weight: 700; }
+.fc-mark.fc-yes { color: var(--hd-done); }
+.fc-mark.fc-no { color: var(--hd-legend); }
+
+/* Plan */
+.fc-plantitle { display: flex; align-items: center; gap: 8px; }
+.fc-planmark { color: var(--hd-accent); }
+.fc-md { color: var(--hd-read); }
+.fc-md.fc-plain { white-space: pre-wrap; }
