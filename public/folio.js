@@ -29,24 +29,42 @@
   // and links. Built as DOM nodes, never as an HTML string.
 
   const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)/;
-  const HEADING = /^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$/;
+  // Every pattern here runs on lines of up to 16 KB from the PC, so none
+  // may backtrack over a long run: the rest of a line is taken with
+  // [\s\S]*, which always matches, never with .* before an anchor.
+  const HEADING = /^ {0,3}(#{1,6})(?:\s+([\s\S]*))?$/;
   const RULE = /^ {0,3}([-*_])(?:\s*\1){2,}\s*$/;
   const QUOTE = /^ {0,3}>\s?/;
-  const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
-  const TABLE_SEP = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+  const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+([\s\S]*)$/;
+  // Tested on the trimmed line: two space runs around an optional bar,
+  // as at either end untrimmed, make every split of the run a try.
+  const TABLE_SEP = /^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$/;
+  const tableSep = (line) => line.includes('-') && TABLE_SEP.test(line.trim());
 
   const indentOf = (line) => line.match(/^\s*/)[0].replace(/\t/g, '    ').length;
   const blank = (line) => !line.trim();
+
+  // A heading's level and text. The closing run of #s is cut by hand: as
+  // a pattern it backtracked over every space before it, seconds a line.
+  function heading(line) {
+    const m = HEADING.exec(line.trimEnd());
+    if (!m) return null;
+    let text = m[2] || '';
+    let end = text.length;
+    while (end > 0 && text[end - 1] === '#') end--;
+    if (end === 0 || /\s/.test(text[end - 1])) text = text.slice(0, end);
+    return { level: m[1].length, text: text.trim() };
+  }
 
   function startsBlock(lines, i) {
     const l = lines[i];
     return (
       FENCE.test(l) ||
-      HEADING.test(l) ||
+      heading(l) ||
       RULE.test(l) ||
       QUOTE.test(l) ||
       ITEM.test(l) ||
-      (l.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1]) && lines[i + 1].includes('-'))
+      (l.includes('|') && i + 1 < lines.length && tableSep(lines[i + 1]))
     );
   }
 
@@ -75,7 +93,26 @@
     return root;
   }
 
+  // Lists, quotes and marks nest by calling themselves, so a line of
+  // "- - - - ..." or "> > > ..." would run the stack out. Past this depth
+  // what is left is shown as written.
+  const DEEPEST = 24;
+  let nest = 0;
+
   function blocksInto(parent, lines) {
+    if (nest >= DEEPEST) {
+      parent.appendChild(el('p', 'fo-p', lines.join('\n')));
+      return;
+    }
+    nest++;
+    try {
+      blocksAt(parent, lines);
+    } finally {
+      nest--;
+    }
+  }
+
+  function blocksAt(parent, lines) {
     let i = 0;
     const n = lines.length;
     while (i < n) {
@@ -99,10 +136,10 @@
         parent.appendChild(codeBlock(body.join('\n'), m[2]));
         continue;
       }
-      m = line.match(HEADING);
-      if (m) {
-        const h = el('h' + Math.min(m[1].length + 1, 6), 'fo-h');
-        inline(m[2], h);
+      const head = heading(line);
+      if (head) {
+        const h = el('h' + Math.min(head.level + 1, 6), 'fo-h');
+        inline(head.text, h);
         parent.appendChild(h);
         i++;
         continue;
@@ -112,7 +149,7 @@
         i++;
         continue;
       }
-      if (line.includes('|') && i + 1 < n && TABLE_SEP.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+      if (line.includes('|') && i + 1 < n && tableSep(lines[i + 1])) {
         const head = cells(line);
         const align = cells(lines[i + 1]).map((c) =>
           c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : '',
@@ -195,7 +232,7 @@
     }
     for (const it of items) {
       const li = el('li', 'fo-li');
-      const task = it.lines[0].match(/^\[([ xX])\]\s+(.*)$/);
+      const task = it.lines[0].match(/^\[([ xX])\]\s+([\s\S]*)$/);
       if (task) {
         it.lines[0] = task[2];
         li.classList.add('fo-task');
@@ -257,9 +294,28 @@
     return a;
   }
 
+  let inlineNest = 0;
+
+  function inline(s, parent) {
+    if (inlineNest >= DEEPEST) {
+      if (s) parent.appendChild(document.createTextNode(s));
+      return;
+    }
+    inlineNest++;
+    try {
+      inlineAt(s, parent);
+    } finally {
+      inlineNest--;
+    }
+  }
+
   // Inline marks in `s`, into `parent`. Plain text gathers until a mark
   // that closes is found; a mark that never closes stays as written.
-  function inline(s, parent) {
+  function inlineAt(s, parent) {
+    // Where each bracket closes and which marks close nowhere, found once
+    // a line: looked for from every opener, a line of "[[[[" or "*a *a"
+    // took a scan to its end for each.
+    const seen = { pairs: null, none: {} };
     let buf = '';
     const flush = () => {
       if (buf) parent.appendChild(document.createTextNode(buf));
@@ -282,7 +338,7 @@
         if (end > 0) {
           flush();
           let code = s.slice(i + run, end);
-          if (/^ .* $/.test(code)) code = code.slice(1, -1);
+          if (code.length > 2 && code[0] === ' ' && code[code.length - 1] === ' ' && code.trim()) code = code.slice(1, -1);
           parent.appendChild(el('code', 'fo-icode', code));
           i = end + run;
           continue;
@@ -292,7 +348,7 @@
         continue;
       }
       if (c === '[') {
-        const got = linkAt(s, i);
+        const got = linkAt(s, i, seen);
         if (got) {
           flush();
           if (safeUrl(got.url)) inline(got.label, link(got.url, parent));
@@ -315,10 +371,18 @@
         if (m) {
           let url = m[0];
           // Punctuation after a link is the sentence's, a bracket the
-          // link's only when it opened one.
-          while (/[.,;:!?'"\])]$/.test(url)) {
-            const last = url[url.length - 1];
-            if (last === ')' && (url.match(/\(/g) || []).length >= (url.match(/\)/g) || []).length) break;
+          // link's only when it opened one. Counted once, not per cut.
+          let opens = 0;
+          let closes = 0;
+          for (const ch of url) {
+            if (ch === '(') opens++;
+            else if (ch === ')') closes++;
+          }
+          while (`.,;:!?'"])`.includes(url[url.length - 1])) {
+            if (url[url.length - 1] === ')') {
+              if (opens >= closes) break;
+              closes--;
+            }
             url = url.slice(0, -1);
           }
           flush();
@@ -330,7 +394,7 @@
       if (c === '*' || c === '_' || c === '~') {
         let run = 1;
         while (s[i + run] === c) run++;
-        const got = emphasisAt(s, i, c, run);
+        const got = emphasisAt(s, i, c, run, seen);
         if (got) {
           flush();
           let box = parent;
@@ -353,29 +417,37 @@
     flush();
   }
 
-  function linkAt(s, i) {
-    let depth = 0;
-    let k = i;
-    for (; k < s.length; k++) {
+  // Each [ and ( mapped to where it closes, nested ones first, as a depth
+  // count from it finds. A bracket's count skips an escaped character, a
+  // paren's does not.
+  function pairsOf(s) {
+    const at = new Map();
+    const open = [];
+    for (let k = 0; k < s.length; k++) {
       if (s[k] === '\\') k++;
-      else if (s[k] === '[') depth++;
-      else if (s[k] === ']' && --depth === 0) break;
+      else if (s[k] === '[') open.push(k);
+      else if (s[k] === ']' && open.length) at.set(open.pop(), k);
     }
-    if (k >= s.length || s[k + 1] !== '(') return null;
+    for (let k = 0; k < s.length; k++) {
+      if (s[k] === '(') open.push(k);
+      else if (s[k] === ')' && open.length) at.set(open.pop(), k);
+    }
+    return at;
+  }
+
+  function linkAt(s, i, seen) {
+    if (!seen.pairs) seen.pairs = pairsOf(s);
+    const k = seen.pairs.get(i);
+    if (k === undefined || s[k + 1] !== '(') return null;
     const label = s.slice(i + 1, k);
-    let j = k + 2;
-    let par = 1;
-    for (; j < s.length; j++) {
-      if (s[j] === '(') par++;
-      else if (s[j] === ')' && --par === 0) break;
-    }
-    if (j >= s.length) return null;
+    const j = seen.pairs.get(k + 1);
+    if (j === undefined) return null;
     let url = s.slice(k + 2, j).trim();
     url = url.replace(/\s+("[^"]*"|'[^']*')$/, '').replace(/^<(.*)>$/, '$1');
     return { label, url, end: j + 1 };
   }
 
-  function emphasisAt(s, i, c, run) {
+  function emphasisAt(s, i, c, run, seen) {
     if (c === '~' && run !== 2) return null;
     const use = Math.min(run, 3);
     const after = s[i + run];
@@ -383,10 +455,17 @@
     // An underscore inside a word (snake_case) is no mark.
     if (c === '_' && /\w/.test(s[i - 1] || '')) return null;
     const mark = c.repeat(use);
+    // Whether a closer fits hangs on its opener only by coming after it,
+    // so none from one point means none from any later one.
+    const none = seen.none[mark];
+    if (none !== undefined && i + run >= none) return null;
     let from = i + run;
     for (;;) {
       const end = s.indexOf(mark, from);
-      if (end < 0) return null;
+      if (end < 0) {
+        seen.none[mark] = i + run + 1;
+        return null;
+      }
       const before = s[end - 1];
       const next = s[end + use];
       const ok = end > i + run && !/\s/.test(before) && !(c === '_' && /\w/.test(next || ''));
