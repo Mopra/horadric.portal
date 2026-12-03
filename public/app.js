@@ -2657,6 +2657,7 @@ function renderFolioMode() {
   const L = state.wlink;
   const watchOnly = on && !(L && L.control);
   $('folio').hidden = !on;
+  if (on && state.fview && typeof state.fview.control === 'function') state.fview.control(!watchOnly);
   $('screenbox').hidden = on;
   $('keys').hidden = on;
   $('fthumbs').hidden = !on || !state.fimages.length;
