@@ -10,6 +10,11 @@ const VERSION = 2;
 // The PC versions this page speaks: 1 is Horadric 0.21, 3 a brotherhood.
 const SPEAKS = [1, 2, 3];
 const helloV = (pc) => (pc.v === 3 ? 3 : VERSION);
+// The newest Folio block format this page draws (PORTAL.md, "Added in
+// 0.45"). Claimed only when folio.js loaded, since a PC that agrees stops
+// sending the screen for a Folio.
+const FOLIO = 1;
+const drawsFolios = () => !!(window.Folio && typeof window.Folio.create === 'function');
 const $ = (id) => document.getElementById(id);
 
 // Pairing
@@ -194,6 +199,8 @@ function newLink(pc) {
     brotherhood: false, // a v2 PC that said it could serve every brother's sessions
     upgrade: null, // { kp, bkey, k } from "See every brother" until the PC switched
     unreached: false, // a brother whose relay is up but that never answered hello
+    folio: 0, // the Folio block format the PC agreed to in hello, 0 for the screen
+    control: true, // the PC's hello said this phone may act, not only watch
   };
 }
 
@@ -217,6 +224,12 @@ const state = {
   diffPath: null, // the file whose diff is shown
   diff: null, // the PC's diff answer for it
   diffError: null,
+  fview: null, // the Folio view from folio.js, made once and reset per session
+  fseen: false, // a folio message came for the watched session
+  fbusy: false, // the watched Folio runs a turn, from its last folio message
+  fimages: [], // pictures picked for the next folio_send, { file, blob, url }
+  fpending: null, // a folio_send on its way, { id, text, images }, kept until done
+  fsending: false, // pictures being encoded for a folio_send
   adding: null, // the project whose add-a-quest form is open
   notesOpen: new Set(), // the quests whose notes show, by project and title
   sheet: null, // the long press menu, see openSheet
@@ -419,7 +432,9 @@ function tell(L, text) {
 function greet(L) {
   L.s = null;
   L.greeted = false;
-  send({ t: 'hello', v: helloV(L.pc) }, L);
+  const hello = { t: 'hello', v: helloV(L.pc) };
+  if (drawsFolios()) hello.folio = FOLIO;
+  send(hello, L);
   clearTimeout(L.answered);
   L.answered = setTimeout(() => {
     // A brother another one named may not have heard the word that
@@ -645,7 +660,13 @@ function onMessage(L, msg) {
       L.greeted = true;
       L.unreached = false;
       L.brotherhood = msg.brotherhood === true && L.pc.v !== 3;
+      L.folio = drawsFolios() && Number.isInteger(msg.folio) && msg.folio >= 1 ? Math.min(msg.folio, FOLIO) : 0;
+      L.control = msg.control !== false;
       if (watched && state.watching) {
+        // The PC streams a Folio from scratch on every watch.
+        if (state.fview && typeof state.fview.reset === 'function') state.fview.reset();
+        state.fseen = false;
+        renderFolioMode();
         send({ t: 'watch', id: state.watching }, L);
         askChanges();
         if (state.diffPath) send({ t: 'diff', id: state.watching, path: state.diffPath }, L);
@@ -713,6 +734,7 @@ function onMessage(L, msg) {
         const phase = s ? s.phase : null;
         if (phase !== state.watchedPhase) askChanges();
         state.watchedPhase = phase;
+        renderFolioMode();
       }
       break;
     case 'reply':
@@ -738,10 +760,35 @@ function onMessage(L, msg) {
         renderScreen();
       }
       break;
+    case 'folio':
+      if (watched && msg.id === state.watching) {
+        state.paused = false;
+        state.fseen = true;
+        state.fbusy = msg.busy === true;
+        renderFolioMode();
+        const v = folioView();
+        if (v && typeof v.apply === 'function') v.apply(msg);
+      }
+      break;
+    case 'folio_done':
+      if (watched && msg.id === state.watching) {
+        if (msg.for === 'folio_send') folioSent();
+        const v = folioView();
+        if (v && typeof v.done === 'function') v.done(msg);
+      }
+      break;
     case 'attached':
       if (watched) attached(msg);
       break;
     case 'error':
+      if (typeof msg.for === 'string' && msg.for.startsWith('folio_')) {
+        if (!watched || (msg.id && msg.id !== state.watching)) break;
+        if (msg.for === 'folio_send') folioUnsent();
+        const v = folioView();
+        if (v && typeof v.error === 'function') v.error(msg);
+        else tell(L, msg.text || 'The PC could not do that.');
+        break;
+      }
       if (watched && state.attaching) attachDone();
       if (msg.code === 'used' || msg.code === 'expired') {
         codeFailed(L, msg.text, msg.code === 'used');
@@ -981,6 +1028,7 @@ function grouped(links = shownLinks()) {
       const key = merge ? name.toLowerCase() : p.path;
       const g = group(key, name);
       g.starts.push({ L, path: p.path });
+      if (!g.accent) g.accent = accentOf(p);
       g.order = Math.min(g.order, i);
       keyOf.set(p.path, key);
       if (p.name && !keyOf.has(p.name)) keyOf.set(p.name, key);
@@ -1111,6 +1159,7 @@ function renderList() {
   if (!all && links.length && links[0].take.length) out.push(takeSection(links[0]));
   for (const g of grouped(links)) {
     const sec = el('section', 'group');
+    setAccent(sec, g.accent || g.list.map(accentOf).find(Boolean));
     const head = el('div', 'ghead');
     head.append(el('h2', null, g.name));
     // A project on several PCs is started from the tab of the one meant.
@@ -1133,6 +1182,7 @@ function renderList() {
       const L = owner.get(s);
       const ph = phaseOf(s);
       const b = el('div', 'sess ' + ph + (s.paused ? ' paused' : ''));
+      setAccent(b, accentOf(s));
       b.setAttribute('role', 'button');
       b.tabIndex = 0;
       const what = el('div', 'what');
@@ -2255,7 +2305,11 @@ function watch(id, way, L = here()) {
   state.watching = id;
   state.screen = null;
   state.paused = false;
+  state.fseen = false;
+  state.fbusy = false;
+  if (state.fview && typeof state.fview.reset === 'function') state.fview.reset();
   if (!again) {
+    clearFolioImages();
     state.changes = null;
     state.changesOpen = false;
     const s = L.sessions.find((x) => x.id === id);
@@ -2265,6 +2319,7 @@ function watch(id, way, L = here()) {
   show('session');
   renderTitle();
   renderScreen();
+  renderFolioMode();
   send({ t: 'watch', id }, L);
   renderChanges();
   askChanges();
@@ -2282,6 +2337,11 @@ function clearWatch() {
   state.changes = null;
   state.diffPath = null;
   state.diff = null;
+  state.fseen = false;
+  state.fbusy = false;
+  state.fpending = null;
+  clearFolioImages();
+  if (state.fview && typeof state.fview.reset === 'function') state.fview.reset();
 }
 
 function unwatch() {
@@ -2389,6 +2449,7 @@ screenwrap.addEventListener('wheel', (ev) => {
 
 $('send').addEventListener('submit', (ev) => {
   ev.preventDefault();
+  if (folioOn()) return folioSubmit();
   const text = $('text').value;
   haptic('send');
   if (!text) return typeInto('\r');
@@ -2432,12 +2493,12 @@ async function bitmapOf(file) {
   }
 }
 
-// A JPEG under PHOTO_BYTES: the long side at most 2048 pixels, smaller
-// and rougher until it fits.
-async function shrink(file) {
+// A JPEG under `bytes`: the long side at most `most` pixels, smaller and
+// rougher until it fits.
+async function shrink(file, most = 2048, bytes = PHOTO_BYTES) {
   const img = await bitmapOf(file);
   const w0 = img.width, h0 = img.height;
-  let side = Math.min(2048, Math.max(w0, h0));
+  let side = Math.min(most, Math.max(w0, h0));
   let quality = 0.85;
   for (;;) {
     const scale = side / Math.max(w0, h0);
@@ -2446,19 +2507,23 @@ async function shrink(file) {
     canvas.height = Math.max(1, Math.round(h0 * scale));
     canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
     const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', quality));
-    if (blob && (blob.size <= PHOTO_BYTES || side <= 320)) return blob;
+    if (blob && (blob.size <= bytes || side <= 320)) return blob;
     if (quality > 0.6) quality -= 0.15;
     else side = Math.round(side * 0.75);
   }
 }
 
-function toB64url(blob) {
+// Standard base64, as a folio_send's pictures travel.
+function toB64(blob) {
   return new Promise((done, fail) => {
     const r = new FileReader();
-    r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''));
+    r.onload = () => done(r.result.slice(r.result.indexOf(',') + 1));
     r.onerror = () => fail(r.error);
     r.readAsDataURL(blob);
   });
+}
+async function toB64url(blob) {
+  return (await toB64(blob)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
 function attachDone() {
@@ -2503,10 +2568,242 @@ function attached(msg) {
 
 $('attach').onclick = () => $('photo').click();
 $('photo').addEventListener('change', () => {
-  const file = $('photo').files[0];
+  const files = [...$('photo').files];
   $('photo').value = '';
-  if (file) attachPhoto(file);
+  if (folioOn()) pickFolioImages(files);
+  else if (files[0]) attachPhoto(files[0]);
 });
+$('stop').onclick = () => {
+  haptic('send');
+  folioSend({ t: 'folio_stop' });
+};
+
+// The Folio view (PORTAL.md, "Added in 0.45"). A Folio session on a PC
+// that agreed to blocks is drawn by folio.js in place of the screen and
+// its keys, and the composer sends folio_send with the pictures in the
+// prompt rather than saving them on the PC.
+
+const FOLIO_BYTES = 700 * 1024; // text and every picture's base64 together
+const FOLIO_SIDE = 1568;
+const FOLIO_MOST = 4;
+// The two a link that only watches may still send.
+const FOLIO_WATCH = new Set(['folio_sync', 'folio_more']);
+
+// A colour the PC sent as #rrggbb, else null for the page's own.
+function accentOf(x) {
+  return x && typeof x.accent === 'string' && /^#[0-9a-f]{6}$/i.test(x.accent) ? x.accent : null;
+}
+
+// The dim and faint shades as the desktop derives them (forge/html.rs).
+function setAccent(node, hex) {
+  const names = ['--hd-accent', '--hd-accent-dim', '--hd-accent-faint'];
+  if (!hex) {
+    for (const n of names) node.style.removeProperty(n);
+    return;
+  }
+  const v = parseInt(hex.slice(1), 16);
+  const rgb = `${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}`;
+  node.style.setProperty(names[0], hex);
+  node.style.setProperty(names[1], `rgba(${rgb}, 0.5)`);
+  node.style.setProperty(names[2], `rgba(${rgb}, 0.12)`);
+}
+
+function watchedEntry() {
+  const L = state.wlink;
+  return (L && state.watching && L.sessions.find((x) => x.id === state.watching)) || null;
+}
+
+function watchedAccent() {
+  const s = watchedEntry();
+  if (!s) return null;
+  const p = state.wlink.projects.find((x) => x && (x.path === s.project || x.name === s.project));
+  return accentOf(s) || accentOf(p);
+}
+
+// Both sides agreed in hello and the session is a Folio, by its entry or
+// by the folio messages already coming for it.
+function folioOn() {
+  const L = state.wlink;
+  if (!L || !state.watching || L.folio < 1 || !drawsFolios()) return false;
+  const s = watchedEntry();
+  return (s && s.folio === true) || state.fseen;
+}
+
+function folioView() {
+  if (state.fview || !drawsFolios()) return state.fview;
+  try {
+    state.fview = window.Folio.create($('folio'), { send: folioSend, cards: window.FolioCards });
+  } catch (e) {
+    console.error(e);
+    state.fview = null;
+  }
+  return state.fview;
+}
+
+// The view's way to the PC: always about the watched session, and never
+// a command that needs control on a link that only watches.
+function folioSend(obj) {
+  const L = state.wlink;
+  if (!L || !state.watching || !obj || typeof obj.t !== 'string') return Promise.resolve(false);
+  if (!FOLIO_WATCH.has(obj.t) && !L.control) {
+    say('This PC lets this phone only watch.');
+    return Promise.resolve(false);
+  }
+  return send({ id: state.watching, ...obj }, L);
+}
+
+function renderFolioMode() {
+  const on = folioOn();
+  const L = state.wlink;
+  const watchOnly = on && !(L && L.control);
+  $('folio').hidden = !on;
+  $('screenbox').hidden = on;
+  $('keys').hidden = on;
+  $('fthumbs').hidden = !on || !state.fimages.length;
+  $('stop').hidden = !on || !state.fbusy || watchOnly;
+  $('photo').multiple = on;
+  $('text').disabled = watchOnly;
+  $('text').placeholder = watchOnly ? 'View only' : 'Message';
+  $('send').querySelector('button[type=submit]').disabled = watchOnly || (on && state.fsending);
+  if (on) $('attach').disabled = watchOnly || state.fsending || state.fimages.length >= FOLIO_MOST;
+  else if (!state.attaching) $('attach').disabled = false;
+  setAccent($('session'), watchedAccent());
+  if (on) folioView();
+}
+
+function renderFolioThumbs() {
+  $('fthumbs').replaceChildren(
+    ...state.fimages.map((p) => {
+      const f = el('div', 'fthumb');
+      const img = document.createElement('img');
+      img.src = p.url;
+      img.alt = '';
+      const x = el('button', 'fthumbx', '\u00d7');
+      x.type = 'button';
+      x.setAttribute('aria-label', 'Remove picture');
+      x.onclick = () => {
+        URL.revokeObjectURL(p.url);
+        state.fimages = state.fimages.filter((q) => q !== p);
+        renderFolioThumbs();
+        renderFolioMode();
+      };
+      f.append(img, x);
+      return f;
+    }),
+  );
+}
+
+function clearFolioImages() {
+  for (const p of state.fimages) URL.revokeObjectURL(p.url);
+  state.fimages = [];
+  renderFolioThumbs();
+}
+
+// Each picture is shrunk as it is picked, to a JPEG that leaves room for a
+// few more; folioImages shrinks them further only if together they do not fit.
+async function pickFolioImages(files) {
+  const id = state.watching;
+  const room = FOLIO_MOST - state.fimages.length;
+  if (files.length > room) say(`At most ${FOLIO_MOST} pictures go with one message.`);
+  state.fsending = true;
+  renderFolioMode();
+  try {
+    for (const file of files.slice(0, Math.max(0, room))) {
+      const blob = await shrink(file, FOLIO_SIDE, Math.floor(FOLIO_BYTES * 0.7));
+      if (state.watching !== id) return;
+      state.fimages.push({ file, blob, url: URL.createObjectURL(blob) });
+      renderFolioThumbs();
+    }
+  } catch {
+    say('Could not read that picture.');
+  } finally {
+    state.fsending = false;
+    renderFolioMode();
+  }
+}
+
+// The pictures as folio_send carries them, with the text under
+// FOLIO_BYTES, or null when even shrunk hard they do not fit.
+async function folioImages(picked, textBytes) {
+  if (!picked.length) return [];
+  const size = (list) => list.reduce((t, x) => t + x.data.length, 0);
+  const encode = (blobs) => Promise.all(blobs.map(async (b) => ({ media: 'image/jpeg', data: await toB64(b) })));
+  // A margin for the JSON around them.
+  const room = FOLIO_BYTES - textBytes - 1024;
+  let out = await encode(picked.map((p) => p.blob));
+  if (size(out) < room) return out;
+  const each = Math.floor(((room / picked.length) * 3) / 4);
+  if (each < 8 * 1024) return null;
+  out = await encode(await Promise.all(picked.map((p) => shrink(p.file, FOLIO_SIDE, each))));
+  return size(out) < room ? out : null;
+}
+
+async function folioSubmit() {
+  const L = state.wlink;
+  const id = state.watching;
+  if (!L || !id || state.fsending) return;
+  if (!L.control) return say('This PC lets this phone only watch.');
+  const text = $('text').value;
+  const picked = state.fimages.slice();
+  if (!text.trim() && !picked.length) return;
+  haptic('send');
+  state.fsending = true;
+  renderFolioMode();
+  try {
+    const images = await folioImages(picked, new TextEncoder().encode(text).length);
+    if (!images) return say('Those pictures are too large to send together. Send fewer.');
+    const msg = { t: 'folio_send', id, text };
+    if (images.length) msg.images = images;
+    if (!(await send(msg, L))) return say('Not connected to the PC.');
+    // Kept until the PC says it went to the CLI, to put back on an error.
+    if (state.fpending) for (const p of state.fpending.images) URL.revokeObjectURL(p.url);
+    state.fpending = { id, text, images: picked };
+    if (state.watching === id) {
+      $('text').value = '';
+      $('text').style.height = '';
+      state.fimages = state.fimages.filter((p) => !picked.includes(p));
+      renderFolioThumbs();
+    }
+  } catch {
+    say('Could not send those pictures.');
+  } finally {
+    state.fsending = false;
+    renderFolioMode();
+  }
+}
+
+function folioSent() {
+  const p = state.fpending;
+  state.fpending = null;
+  if (p) for (const x of p.images) URL.revokeObjectURL(x.url);
+}
+
+// The PC refused the prompt: it goes back in the composer, if the human
+// has not started another meanwhile.
+function folioUnsent() {
+  const p = state.fpending;
+  state.fpending = null;
+  if (!p) return;
+  if (p.id !== state.watching || $('text').value || state.fimages.length) {
+    for (const x of p.images) URL.revokeObjectURL(x.url);
+    return;
+  }
+  $('text').value = p.text;
+  $('text').dispatchEvent(new Event('input'));
+  state.fimages = p.images;
+  renderFolioThumbs();
+  renderFolioMode();
+}
+
+// A Folio may have moved on while the page was away; the view knows best
+// how to catch up when it says so.
+function folioCatchUp() {
+  if (!folioOn() || !state.wlink.greeted) return;
+  const v = state.fview;
+  if (v && typeof v.sync === 'function') return v.sync();
+  if (v && typeof v.reset === 'function') v.reset();
+  folioSend({ t: 'folio_sync' });
+}
 
 $('back').onclick = () => history.back();
 window.addEventListener('popstate', () => {
@@ -2594,7 +2891,9 @@ $('pasteform').onsubmit = (ev) => {
 };
 
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') wake();
+  if (document.visibilityState !== 'visible') return;
+  wake();
+  folioCatchUp();
 });
 window.addEventListener('online', wake);
 $('notify').onclick = enablePush;
