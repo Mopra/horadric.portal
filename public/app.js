@@ -762,7 +762,8 @@ function onMessage(L, msg) {
       break;
     case 'folio':
       if (watched && msg.id === state.watching) {
-        state.paused = false;
+        state.paused = msg.status === 'paused';
+        $('resumebar').hidden = !state.paused;
         state.fseen = true;
         state.fbusy = msg.busy === true;
         renderFolioMode();
@@ -771,7 +772,7 @@ function onMessage(L, msg) {
       }
       break;
     case 'folio_done':
-      if (watched && msg.id === state.watching) {
+      if (watched && state.watching && (!msg.id || msg.id === state.watching)) {
         if (msg.for === 'folio_send') folioSent();
         const v = folioView();
         if (v && typeof v.done === 'function') v.done(msg);
@@ -797,6 +798,8 @@ function onMessage(L, msg) {
       if (watched && state.watching && /paused/i.test(msg.text || '')) {
         state.paused = true;
         renderScreen();
+        // A Folio shows it too, so its last "Working" does not stay.
+        if (folioOn() && state.fview && typeof state.fview.paused === 'function') state.fview.paused();
         break;
       }
       if (watched && state.view === 'diff' && !state.diff) {
@@ -2632,7 +2635,10 @@ function folioOn() {
 function folioView() {
   if (state.fview || !drawsFolios()) return state.fview;
   try {
-    state.fview = window.Folio.create($('folio'), { send: folioSend, cards: window.FolioCards });
+    // Cards drawn before the hello's control is known start view only on
+    // a link that may only watch, not answerable.
+    const canControl = () => !!(state.wlink && state.wlink.control);
+    state.fview = window.Folio.create($('folio'), { send: folioSend, cards: window.FolioCards, canControl });
   } catch (e) {
     console.error(e);
     state.fview = null;

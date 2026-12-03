@@ -511,8 +511,13 @@
       seq: 0,
       syncing: false,
       paging: false,
+      // A seq gap seen inside a split message, acted on at its last part.
+      lost: false,
       state: null,
     };
+    // A folio_more the PC never answers must not stop paging for good.
+    let pagingTimer = 0;
+    const PAGING_MS = 10000;
     // What the human opened or closed, by block and step, kept across a
     // block being drawn again.
     const open = new Map();
@@ -534,8 +539,16 @@
     function sync() {
       if (v.syncing) return;
       v.syncing = true;
-      v.paging = false;
+      v.lost = false;
+      stopPaging();
       ask({ t: 'folio_sync' });
+    }
+
+    function stopPaging() {
+      clearTimeout(pagingTimer);
+      v.paging = false;
+      more.hidden = v.first <= 0;
+      more.textContent = v.first > 0 ? 'Earlier messages' : '';
     }
 
     function onScrollTop() {
@@ -543,6 +556,8 @@
       v.paging = true;
       more.hidden = false;
       more.textContent = 'Loading earlier…';
+      clearTimeout(pagingTimer);
+      pagingTimer = setTimeout(stopPaging, PAGING_MS);
       ask({ t: 'folio_more', before: v.first });
     }
 
@@ -913,8 +928,28 @@
         context: msg.context || null,
         queued: Array.isArray(msg.queued) ? msg.queued : [],
       };
-      busy.hidden = !v.state.busy;
-      busyText.textContent = v.state.status === 'compacting' ? 'Compacting…' : 'Working…';
+      drawState();
+      if (typeof view.onState === 'function') view.onState(v.state);
+    }
+
+    // A paused session runs nothing, whatever the last turn left behind,
+    // so its line says paused and never a stale "Working".
+    function drawState() {
+      const st = v.state;
+      const paused = !!st && st.status === 'paused';
+      busy.hidden = !st || !(st.busy || paused);
+      mark.hidden = paused;
+      busyText.textContent = paused ? 'Paused on the PC.' : st && st.status === 'compacting' ? 'Compacting…' : 'Working…';
+    }
+
+    // The page heard the session is paused some other way (an old PC's
+    // answer to watch): shown as a folio message saying so would be.
+    function paused() {
+      v.state = Object.assign({}, v.state || { model: null, mode: null, todos: [], context: null, queued: [] }, {
+        busy: false,
+        status: 'paused',
+      });
+      drawState();
       if (typeof view.onState === 'function') view.onState(v.state);
     }
 
@@ -924,13 +959,21 @@
       if (!v.id && msg.id) v.id = msg.id;
       const seq = Number(msg.seq);
       const fresh = seq === 1;
+      // A message too large for one frame comes in parts, each but the
+      // last saying more. Blocks of later parts are not missing yet, so
+      // what is missing is asked for only once the last part is in.
+      const partial = msg.more === true;
       // Each watch and sync starts again at 1, so anything else that does
       // not follow the last means one was lost, the first one included.
       if (!fresh) {
         if (v.syncing) return;
-        if (Number.isFinite(seq) && seq !== v.seq + 1) {
-          v.seq = 0;
-          sync();
+        if (v.lost || (Number.isFinite(seq) && seq !== v.seq + 1)) {
+          v.seq = Number.isFinite(seq) ? seq : v.seq;
+          v.lost = partial;
+          if (!partial) {
+            v.seq = 0;
+            sync();
+          }
           return;
         }
       }
@@ -941,6 +984,8 @@
       if (fresh) {
         clear();
         v.syncing = false;
+        v.lost = false;
+        clearTimeout(pagingTimer);
         v.paging = false;
       }
       if (Number.isFinite(seq)) v.seq = seq;
@@ -963,10 +1008,10 @@
       }
       showState(msg);
       const paged = !fresh && first < oldFirst;
-      if (paged) v.paging = false;
+      if (paged) stopPaging();
       more.hidden = !(v.paging || v.first > 0);
       if (!v.paging) more.textContent = v.first > 0 ? 'Earlier messages' : '';
-      for (let k = first; k < len; k++) {
+      for (let k = first; k < len && !partial; k++) {
         if (v.sent[k] === undefined) {
           sync();
           return;
@@ -1009,10 +1054,7 @@
 
     function error(msg) {
       const why = msg && msg.for;
-      if (why === 'folio_more') {
-        v.paging = false;
-        more.textContent = v.first > 0 ? 'Earlier messages' : '';
-      }
+      if (why === 'folio_more') stopPaging();
       if (why === 'folio_sync') v.syncing = false;
       const C = cards();
       const kind = CARD_FOR[why];
@@ -1027,7 +1069,7 @@
     }
 
     function done(msg) {
-      if (msg && msg.for === 'folio_more') v.paging = false;
+      if (msg && msg.for === 'folio_more') stopPaging();
       say(null);
     }
 
@@ -1050,6 +1092,8 @@
       v.len = 0;
       v.seq = 0;
       v.syncing = false;
+      v.lost = false;
+      clearTimeout(pagingTimer);
       v.paging = false;
       v.state = null;
       busy.hidden = true;
@@ -1071,6 +1115,7 @@
       error,
       done,
       control,
+      paused,
       onScrollTop,
       onState: null,
       get id() {
