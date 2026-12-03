@@ -113,14 +113,26 @@
   function send(c, msg) {
     if (c.pending) return;
     c.error = '';
-    c.pending = { state: c.block.state };
-    try {
-      c.send(Object.assign({ id: c.id, req: c.block.req }, msg));
-    } catch {
+    const pending = { state: c.block.state };
+    c.pending = pending;
+    // The page's send says false when nothing went (no link, view only),
+    // and the card must not wait on an answer that cannot come.
+    const unsent = () => {
+      if (c.pending !== pending) return;
       c.pending = null;
       c.error = 'This could not be sent.';
+      refresh(c);
+    };
+    let sent;
+    try {
+      sent = c.send(Object.assign({ id: c.id, req: c.block.req }, msg));
+    } catch {
+      sent = false;
     }
     refresh(c);
+    Promise.resolve(sent).then((ok) => {
+      if (ok === false) unsent();
+    }, unsent);
   }
 
   function rows(c) {
@@ -296,11 +308,6 @@
         if (r instanceof Node) {
           const box = el('div', 'fc-md');
           box.append(r);
-          return box;
-        }
-        if (typeof r === 'string') {
-          const box = el('div', 'fc-md');
-          box.innerHTML = r;
           return box;
         }
       } catch {}
