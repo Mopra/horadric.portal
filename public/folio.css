@@ -1,0 +1,466 @@
+/* A Folio's transcript on the phone (folio.js), drawn as the desktop Folio
+   draws it: one reading column, the human's turns on a plate to the right,
+   Claude's words as plain prose, tool runs folded to one quiet line. The
+   cards (ask, question, plan) are folio-cards.css's. Only the --hd-*
+   tokens, so the project's accent and the desktop's look come through. */
+
+.fo {
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: var(--hd-plate);
+  color: var(--hd-read);
+  font: 15px/1.5 var(--hd-ui);
+}
+
+.fo-col {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 18px 16px 24px;
+}
+
+.fo-more {
+  text-align: center;
+  font-size: 13px;
+  color: var(--hd-legend);
+  padding: 4px 0 14px;
+  cursor: pointer;
+}
+
+.fo-block {
+  position: relative;
+  margin-top: 18px;
+  min-width: 0;
+}
+.fo-block:first-child { margin-top: 0; }
+.fo-block.fo-tight { margin-top: 6px; }
+.fo-none { display: none; }
+
+.fo-cut {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--hd-legend);
+  background: var(--hd-hover);
+}
+
+.fo-small {
+  font-size: 13px;
+  color: var(--hd-legend);
+  overflow-wrap: anywhere;
+}
+
+/* Rows that fold: one line, quiet, the whole row a target for a thumb. */
+.fo-row,
+.fo-notice-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--hd-dim);
+  font-size: 14px;
+}
+.fo-fold { cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; }
+.fo-fold:active { background: var(--hd-press); }
+.fo-row-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fo-icon {
+  flex: none;
+  width: 16px;
+  text-align: center;
+  color: var(--hd-legend);
+}
+.fo-chev {
+  flex: none;
+  width: 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--hd-legend);
+}
+
+/* The human's turn: a dark plate to the right with its mark. */
+.fo-prompt { display: flex; justify-content: flex-end; }
+.fo-prompt .fo-cut { position: absolute; right: 0; bottom: -20px; }
+.fo-plate {
+  display: flex;
+  gap: 10px;
+  max-width: 86%;
+  padding: 12px 16px 12px 14px;
+  border-radius: 2px;
+  background: var(--hd-plate-low);
+  box-shadow: inset 0 3px 4px var(--hd-hollow-shade), inset 0 -1px 0 var(--hd-bevel-light);
+}
+.fo-plate-mark {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 8px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--hd-accent-dim);
+}
+.fo-plate-text {
+  min-width: 0;
+  color: var(--hd-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A prompt's pictures, right aligned under its plate. */
+.fo-thumbs {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.fo-thumb {
+  display: block;
+  max-width: 120px;
+  max-height: 120px;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--hd-bevel-light);
+}
+.fo-thumb-none {
+  width: 96px;
+  height: 72px;
+  max-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  color: var(--hd-legend);
+  background: var(--hd-hover);
+}
+
+/* Markdown. */
+.fo-md { overflow-wrap: anywhere; min-width: 0; }
+.fo-md > :first-child { margin-top: 0; }
+.fo-md > :last-child { margin-bottom: 0; }
+.fo-p { margin: 0 0 14px; }
+.fo-h {
+  margin: 20px 0 8px;
+  color: var(--hd-text);
+  font-weight: 600;
+  line-height: 1.3;
+}
+h2.fo-h { font-size: 19px; }
+h3.fo-h { font-size: 17px; }
+h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
+.fo-md strong { color: var(--hd-text); font-weight: 600; }
+.fo-strike { color: var(--hd-dim); }
+.fo-link {
+  color: var(--hd-accent);
+  text-decoration: underline;
+  text-decoration-color: var(--hd-accent-dim);
+  text-underline-offset: 2px;
+}
+.fo-icode {
+  font: 13px var(--hd-mono);
+  color: var(--hd-code);
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--hd-hover);
+}
+.fo-list { margin: 0 0 14px; padding-left: 26px; }
+.fo-li { margin: 0 0 6px; }
+.fo-li > .fo-p { margin: 0; }
+.fo-li > .fo-list { margin: 6px 0 0; }
+.fo-li::marker { color: var(--hd-legend); }
+.fo-task { list-style: none; }
+.fo-check { margin: 0 6px 0 -20px; color: var(--hd-legend); }
+.fo-checked { color: var(--hd-done); }
+.fo-quote {
+  margin: 0 0 14px;
+  padding-left: 14px;
+  border-left: 2px solid var(--hd-accent-dim);
+  color: var(--hd-dim);
+}
+.fo-rule {
+  border: 0;
+  height: 1px;
+  margin: 18px 0;
+  background: var(--hd-engrave-light);
+}
+.fo-code {
+  margin: 0 0 14px;
+  border-radius: 6px;
+  background: var(--hd-well);
+  box-shadow: inset 0 0 0 1px var(--hd-engrave-light);
+}
+.fo-code-lang {
+  padding: 6px 12px 0;
+  font: 11px var(--hd-ui);
+  color: var(--hd-legend);
+}
+.fo-pre {
+  margin: 0;
+  padding: 8px 12px 10px;
+  overflow-x: auto;
+  font: 13px/1.45 var(--hd-mono);
+  color: var(--hd-code);
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.fo-table-wrap {
+  margin: 0 0 14px;
+  overflow-x: auto;
+}
+.fo-table {
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.fo-table th,
+.fo-table td {
+  padding: 6px 10px;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--hd-engrave-light);
+  overflow-wrap: normal;
+  min-width: 60px;
+  max-width: 260px;
+}
+.fo-table th { color: var(--hd-text); font-weight: 600; border-bottom-color: var(--hd-bevel-light); }
+
+/* Thinking, opened: set back behind a rule so it never reads as the reply. */
+.fo-thought {
+  margin: 6px 0 0 7px;
+  padding-left: 15px;
+  border-left: 1.5px solid var(--hd-engrave-light);
+  color: var(--hd-legend);
+  font-size: 14px;
+}
+
+/* A run of tools and its steps. */
+.fo-run-icon.fo-live { color: var(--hd-accent); }
+.fo-run-icon.fo-bad { color: var(--hd-error); }
+.fo-steps { margin-top: 2px; }
+.fo-steps-more {
+  padding-left: 20px;
+  font-size: 12px;
+  color: var(--hd-legend);
+  min-height: 24px;
+  line-height: 24px;
+}
+.fo-step-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  font-size: 13px;
+  color: var(--hd-dim);
+}
+.fo-dot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin: 0 7px 0 6px;
+  border-radius: 50%;
+  background: var(--hd-done);
+}
+.fo-step-running .fo-dot { background: var(--hd-accent); }
+.fo-step-failed .fo-dot { background: var(--hd-error); }
+.fo-step-stopped .fo-dot { background: var(--hd-lamp-off); }
+.fo-step-failed .fo-step-line { color: var(--hd-read); }
+.fo-step-line {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fo-tag {
+  flex: none;
+  max-width: 30%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--hd-dim);
+  background: var(--hd-hover);
+}
+.fo-pill {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 9px;
+  font-size: 11px;
+  line-height: 18px;
+  color: var(--hd-dim);
+  box-shadow: inset 0 0 0 1px var(--hd-bevel-light);
+  white-space: nowrap;
+}
+.fo-pill-error { color: var(--hd-error); box-shadow: inset 0 0 0 1px var(--hd-error-dim); }
+.fo-meta {
+  flex: none;
+  font-size: 12px;
+  color: var(--hd-legend);
+  white-space: nowrap;
+}
+.fo-out {
+  margin: 2px 0 6px 24px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--hd-well);
+  overflow-x: auto;
+  font: 12px/1.45 var(--hd-mono);
+  color: var(--hd-dim);
+  white-space: pre;
+}
+.fo-out-bad { color: var(--hd-error); }
+
+/* A subagent's lane, tied to its step by a rail in the accent. */
+.fo-lane {
+  margin: 0 0 6px 24px;
+  padding: 2px 0 2px 12px;
+  border-left: 1.5px solid var(--hd-accent-faint);
+}
+.fo-lane-working { border-left-color: var(--hd-accent-dim); }
+.fo-lane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  font-size: 13px;
+  color: var(--hd-dim);
+}
+.fo-lane-head > :not(.fo-meta):not(.fo-live-mark) { flex: 1; min-width: 0; }
+.fo-lane-progress {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--hd-legend);
+  overflow-wrap: anywhere;
+}
+.fo-lane-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 18px;
+  padding-left: 24px;
+  font-size: 12px;
+  color: var(--hd-legend);
+}
+.fo-lane-line.fo-nest { padding-left: 24px; }
+
+/* What runs: a small still mark in the accent. Runes come later. */
+.fo-live-mark {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  transform: rotate(45deg);
+  background: var(--hd-accent);
+}
+.fo-busy {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 18px;
+  min-height: 24px;
+  font-size: 13px;
+  color: var(--hd-dim);
+}
+.fo-busy[hidden] { display: none; }
+.fo-busy-mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-left: 4px;
+  transform: rotate(45deg);
+  border: 1.5px solid var(--hd-accent);
+  background: var(--hd-accent-faint);
+}
+
+/* A turn's end, and the short rule under it in the project's colour. */
+.fo-foot-failed .fo-small { color: var(--hd-error); }
+.fo-foot-rule {
+  width: 28px;
+  height: 1px;
+  margin-top: 8px;
+  background: var(--hd-accent-dim);
+}
+
+/* A /btw aside, set in behind a thin accent rule. */
+.fo-aside {
+  padding-left: 22px;
+  border-left: 1.5px solid var(--hd-accent-faint);
+  margin-left: 7px;
+  font-size: 14px;
+}
+.fo-aside > .fo-small:first-child { margin-bottom: 6px; }
+.fo-bad-text { color: var(--hd-error); }
+
+/* A ! command on a dark plate. */
+.fo-shell {
+  margin: 0 0 4px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--hd-well);
+  overflow-x: auto;
+  font: 12px/1.45 var(--hd-mono);
+  white-space: pre;
+}
+.fo-shell-cmd { color: var(--hd-text); }
+.fo-shell-out { color: var(--hd-dim); }
+.fo-shell-out.fo-out-bad { color: var(--hd-error); }
+
+/* A notice: a centred line between two faint rules. */
+.fo-notice-row {
+  justify-content: center;
+  min-height: 22px;
+  font-size: 13px;
+  color: var(--hd-legend);
+}
+.fo-notice-row::before,
+.fo-notice-row::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--hd-engrave-light);
+}
+.fo-notice-text {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 80%;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.fo-notice > .fo-out { margin-left: 0; }
+.fo-notice > .fo-md { margin-top: 6px; font-size: 14px; color: var(--hd-dim); }
+
+/* A refused turn, in the error's colour where the reply would be. */
+.fo-error {
+  padding-left: 14px;
+  border-left: 1.5px solid var(--hd-error-dim);
+}
+.fo-error-title { color: var(--hd-error); font-size: 14px; margin-bottom: 2px; }
+
+/* What waits, only when the cards did not load. */
+.fo-cardless {
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: var(--hd-surface);
+  box-shadow: inset 0 0 0 1px var(--hd-waiting);
+}
+.fo-cardless-title { color: var(--hd-waiting); font-size: 14px; }
+
+/* What the PC refused that no card shows. */
+.fo-note {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--hd-error);
+  background: var(--hd-surface);
+  box-shadow: inset 0 0 0 1px var(--hd-error-dim);
+}
+.fo-note[hidden] { display: none; }
