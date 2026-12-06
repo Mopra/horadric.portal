@@ -2924,9 +2924,18 @@ function fitViewport() {
   const root = document.documentElement.style;
   // A page the user zoomed in on is left to the browser to pan.
   const zoomed = vv.scale > 1.01;
-  root.setProperty('--vvh', zoomed ? '' : vv.height + 'px');
-  root.setProperty('--vvtop', zoomed ? '' : vv.offsetTop + 'px');
-  document.body.classList.toggle('kb', !zoomed && window.innerHeight - vv.height > 120);
+  // The page is pinned only while a keyboard is up, and a keyboard needs
+  // a field with the focus. iOS can keep reporting the keyboard's height
+  // after it is gone (it closed while the app was in the background, or
+  // no resize came), and a height kept from then left the composer
+  // floating a keyboard's height above the bottom. Unpinned, the CSS
+  // height rules, which cannot go stale.
+  const a = document.activeElement;
+  const typing = !!a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+  const up = !zoomed && typing && document.documentElement.clientHeight - vv.height > 120;
+  root.setProperty('--vvh', up ? vv.height + 'px' : '');
+  root.setProperty('--vvtop', up ? vv.offsetTop + 'px' : '');
+  document.body.classList.toggle('kb', up);
   if (stuck) {
     const w = $('screenwrap');
     w.scrollTop = w.scrollHeight;
@@ -2936,6 +2945,11 @@ function fitViewport() {
 if (window.visualViewport) {
   visualViewport.addEventListener('resize', fitViewport);
   visualViewport.addEventListener('scroll', fitViewport);
+  // The focus is read a moment later, so a tap from one field to the
+  // next does not unpin the page in between.
+  document.addEventListener('focusout', () => setTimeout(fitViewport, 100));
+  document.addEventListener('visibilitychange', fitViewport);
+  window.addEventListener('pageshow', fitViewport);
   fitViewport();
 }
 

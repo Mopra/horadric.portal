@@ -286,7 +286,9 @@ code { font-family: var(--hd-mono); color: var(--hd-code); }
 #send {
   display: flex;
   gap: 8px;
-  padding: 0 8px calc(env(safe-area-inset-bottom) + 8px);
+  /* The home indicator's inset is room enough under the row; 8px more on
+     top of it left the row hanging above the bottom edge. */
+  padding: 0 8px max(env(safe-area-inset-bottom), 8px);
   background: var(--hd-plate);
   flex: none;
 }
