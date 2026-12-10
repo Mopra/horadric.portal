@@ -68,11 +68,14 @@ function pairWith(fragment) {
 // reload does not answer twice. A notification's link,
 // #s=<session>&pc=<pc>, is kept in `state.open` for the page to show that
 // session, and a button's answer on it (&a=<keys>&l=<label>&w=<since>) in
-// `state.answer` until the PC lists that session.
+// `state.answer` until the PC lists that session. One about a bot's task
+// is #t=<intent>&pc=<pc>, and the page shows that task.
 function takeFragment() {
   if (location.hash.length < 2) return;
   const p = new URLSearchParams(location.hash.slice(1));
-  if (p.get('s')) {
+  if (p.get('t')) {
+    state.open = { task: p.get('t'), pc: p.get('pc') || '' };
+  } else if (p.get('s')) {
     state.open = { id: p.get('s'), pc: p.get('pc') || '' };
     if (p.has('a')) holdAnswer(state.open, { keys: p.get('a'), label: p.get('l'), since: p.get('w') });
   } else pairWith(location.hash);
@@ -201,6 +204,12 @@ function newLink(pc) {
     unreached: false, // a brother whose relay is up but that never answered hello
     folio: 0, // the Folio block format the PC agreed to in hello, 0 for the screen
     control: true, // the PC's hello said this phone may act, not only watch
+    bot: false, // the machine's hello said "bot":1: it takes tasks
+    tasks: [], // the bot's tasks as its last tasks message listed them, oldest first
+    tasksListed: false, // a tasks message came since the hello, so a task not in it is gone
+    hold: false, // a controller holds the bot
+    usage: false, // a usage limit holds the bot
+    tasking: null, // { intent, prompt, project, at, stuck }: a task sent and not yet answered
   };
 }
 
@@ -235,6 +244,10 @@ const state = {
   sheet: null, // the long press menu, see openSheet
   replyWait: null, // { id, L, resolve, reject, timer } while a reply is asked for
   told: new Map(), // brother id -> live | asleep | away, as the last brothers list said
+  task: null, // the intent of the task the task view shows
+  tlink: null, // the link of that task
+  full: null, // { key, id, text }: its whole reply, asked for when the entry's is cut
+  saying: null, // { intent, text, at }: a follow up sent and not yet answered
 };
 
 const many = () => state.links.length > 1;
@@ -265,6 +278,7 @@ function setLink(L, link) {
   renderNote();
   renderList();
   if (state.view === 'quests' && here() === L) renderQuests();
+  if (state.tlink === L) renderTask();
 }
 
 function renderStatus() {
@@ -364,6 +378,7 @@ function drop(L) {
     clearWatch();
     show('list');
   }
+  if (state.tlink === L) closeTask();
 }
 
 // The links follow the paired PCs: a new PC gets one, a forgotten one
@@ -662,6 +677,9 @@ function onMessage(L, msg) {
       L.brotherhood = msg.brotherhood === true && L.pc.v !== 3;
       L.folio = drawsFolios() && Number.isInteger(msg.folio) && msg.folio >= 1 ? Math.min(msg.folio, FOLIO) : 0;
       L.control = msg.control !== false;
+      L.bot = msg.bot === 1;
+      L.tasksListed = false;
+      if (!L.bot) Object.assign(L, { tasks: [], hold: false, usage: false, tasking: null });
       if (watched && state.watching) {
         // The PC streams a Folio from scratch on every watch.
         if (state.fview && typeof state.fview.reset === 'function') state.fview.reset();
@@ -683,6 +701,11 @@ function onMessage(L, msg) {
       renderPush();
       renderUpgrade();
       resendPush(L);
+      renderBot();
+      // A task sent into a connection that dropped goes again, as the
+      // same intent, so the bot starts it once.
+      postTask(L);
+      if (state.tlink === L) renderTask();
       if (here() === L && state.view === 'projects') askFolders();
       if (here() === L && state.view === 'quests') askQuests();
       break;
@@ -739,6 +762,16 @@ function onMessage(L, msg) {
       break;
     case 'reply':
       gotReply(L, msg);
+      fullReply(L, msg);
+      break;
+    case 'tasks':
+      if (L.bot) gotTasks(L, msg);
+      break;
+    case 'tasked':
+      // The answer to a task, a follow up or a stop, told apart by what
+      // this page waits on for that intent.
+      if (L.tasking && msg.intent === L.tasking.intent) taskTaken(L);
+      else if (state.tlink === L && state.saying && msg.intent === state.saying.intent) saidTaken();
       break;
     case 'changes':
       if (watched && msg.id === state.watching) {
@@ -789,6 +822,20 @@ function onMessage(L, msg) {
         if (v && typeof v.error === 'function') v.error(msg);
         else tell(L, msg.text || 'The PC could not do that.');
         break;
+      }
+      if (msg.for === 'task') {
+        // An answer about a task this page is not waiting on is an old one.
+        if (!L.tasking || (typeof msg.intent === 'string' && msg.intent !== L.tasking.intent)) break;
+        L.tasking = null;
+        renderBot();
+        tell(L, msg.text || 'The bot did not take the task.');
+        break;
+      }
+      // A follow up refused stays in its field, for the human to send
+      // again; the reason shows as any error does, below.
+      if (msg.for === 'task_say' && state.tlink === L && state.saying) {
+        state.saying = null;
+        renderTask();
       }
       if (watched && state.attaching) attachDone();
       if (msg.code === 'used' || msg.code === 'expired') {
@@ -896,6 +943,9 @@ function renderTitle() {
     $('title').textContent = 'Open project';
   } else if (state.view === 'quests') {
     $('title').textContent = 'Quests';
+  } else if (state.view === 'task') {
+    const t = shownTask();
+    $('title').textContent = t ? taskTitle(t) : 'Task';
   } else if (state.view === 'asking') {
     $('title').textContent = 'Horadric';
   } else {
@@ -1104,6 +1154,7 @@ function answer(s, opt) {
   L.sent.set(s.id, { label: opt.label, since: askSince(s) });
   send({ t: 'input', id: s.id, data: opt.keys }, L);
   renderInbox();
+  renderTask();
 }
 
 function card(s) {
@@ -1146,11 +1197,15 @@ function renderInbox() {
 
 // The ages move on their own.
 setInterval(() => {
-  if (state.view === 'list' && !document.hidden) renderInbox();
+  if (state.view === 'list' && !document.hidden) {
+    renderInbox();
+    renderTasks();
+  }
 }, 15000);
 
 function renderList() {
   renderInbox();
+  renderBot();
   const links = shownLinks();
   const all = links.length > 1;
   if (!links.some((L) => L.listed) && links.some((L) => L.link === 'connecting' || L.link === 'online')) {
@@ -1238,11 +1293,415 @@ function takeSection(L) {
   return sec;
 }
 
+// The bot (PORTAL.md, "Protocol v3: the bot"). A machine whose hello said
+// "bot":1 takes tasks: its list gains a composer, its tasks and a hold
+// switch, and a task opens in a view of its own. Nothing of this is sent
+// to a machine that did not say so, and nothing of it shows for one.
+
+// What a task's state reads as, its lamp and its row's class, in the
+// words and colours the sessions and quests have already.
+const TASK = {
+  queued: ['Queued', 'idle', 'queued'],
+  starting: ['Starting', 'working', 'working'],
+  working: ['Working', 'working', 'working'],
+  waiting: ['Waiting', 'waiting', 'waiting'],
+  done: ['Done', 'review', 'done'],
+  failed: ['Failed', 'blocked', 'failed'],
+  stopped: ['Stopped', 'ended', 'stopped'],
+};
+const TASK_ENDED = new Set(['done', 'failed', 'stopped']);
+// More can be said to a task whose turn ended, while its session lives.
+const taskHears = (t) => (t.state === 'done' || t.state === 'failed') && t.ended !== true;
+
+// The bot the list shows: the tab's machine, or in "All" the first one.
+function botLink() {
+  return shownLinks().find((L) => L.bot) || null;
+}
+
+function newIntent() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+const taskTitle = (t) => (typeof t.title === 'string' && t.title.trim()) || 'Task';
+const taskSaid = (t) => (typeof t.reply === 'string' ? t.reply : '');
+// `at` as seconds or milliseconds since the epoch, whichever the bot sent.
+const taskAt = (t) => {
+  const at = Number(t.at) || 0;
+  return at && at < 1e12 ? at * 1000 : at;
+};
+
+// One press is one intent: the same words sent again while the first
+// send is unanswered are the same task to the bot, which starts it once.
+function giveTask(L, prompt, project) {
+  const p = L.tasking;
+  if (!p || p.prompt !== prompt || p.project !== project) L.tasking = { intent: newIntent(), prompt, project };
+  postTask(L);
+}
+
+function postTask(L) {
+  const p = L.tasking;
+  if (!p || !L.bot || !L.greeted) return;
+  const at = (p.at = Date.now());
+  p.stuck = false;
+  const msg = { t: 'task', intent: p.intent, prompt: p.prompt };
+  if (p.project) msg.project = p.project;
+  send(msg, L);
+  renderBot();
+  // A bot that never answers must not leave "Sending" forever. The intent
+  // is kept, so pressing Send again is still the one task.
+  setTimeout(() => {
+    if (L.tasking !== p || p.at !== at || !L.greeted) return;
+    p.stuck = true;
+    renderBot();
+    tell(L, 'The bot did not answer. Send again: it is still one task.');
+  }, 20000);
+}
+
+// The bot has it: the words leave the field, unless the human has typed
+// others meanwhile.
+function taskTaken(L) {
+  const p = L.tasking;
+  L.tasking = null;
+  const field = $('tasktext');
+  if (p && field.value.trim() === p.prompt) {
+    field.value = '';
+    field.style.height = '';
+  }
+  renderBot();
+}
+
+function gotTasks(L, msg) {
+  L.tasks = Array.isArray(msg.list) ? msg.list.filter((t) => t && typeof t === 'object' && typeof t.intent === 'string') : [];
+  L.tasksListed = true;
+  L.hold = msg.hold === true;
+  L.usage = msg.usage === true;
+  // A task in the list was taken, whether or not its answer got through,
+  // and so was a follow up to one that is at work again.
+  if (L.tasking && L.tasks.some((t) => t.intent === L.tasking.intent)) taskTaken(L);
+  if (state.tlink === L && state.saying) {
+    const t = L.tasks.find((x) => x.intent === state.saying.intent);
+    if (!t || !taskHears(t)) saidTaken();
+  }
+  pruneTurns(L);
+  renderBot();
+  if (state.tlink === L) {
+    renderTask();
+    renderTitle();
+  }
+}
+
+// The turn of each task whose reply the human has opened, by intent, so a
+// reply that came since shows as new. Kept across reloads.
+function turnsOf(L) {
+  if (L.turns) return L.turns;
+  try {
+    L.turns = JSON.parse(localStorage.getItem('horadric.turns.' + L.pc.id) || '{}') || {};
+  } catch {
+    L.turns = {};
+  }
+  return L.turns;
+}
+function saveTurns(L) {
+  try {
+    localStorage.setItem('horadric.turns.' + L.pc.id, JSON.stringify(L.turns));
+  } catch {}
+}
+const turnOf = (t) => (Number.isFinite(t.turn) ? t.turn : 0);
+const isNew = (L, t) => turnOf(t) > (turnsOf(L)[t.intent] || 0);
+function seeTurn(L, t) {
+  if (!isNew(L, t)) return;
+  turnsOf(L)[t.intent] = turnOf(t);
+  saveTurns(L);
+}
+function pruneTurns(L) {
+  const turns = turnsOf(L);
+  const gone = Object.keys(turns).filter((k) => !L.tasks.some((t) => t.intent === k));
+  if (!gone.length) return;
+  for (const k of gone) delete turns[k];
+  saveTurns(L);
+}
+
+// The buttons and the field are kept and only changed, so what is typed
+// survives every update from the bot.
+function renderBot() {
+  const L = botLink();
+  $('bot').hidden = !L;
+  $('tasks').hidden = !L;
+  if (!L) return;
+  const online = L.link === 'online';
+  $('taskform').hidden = !L.control;
+  const sel = $('taskproject');
+  const keep = sel.value;
+  const projects = L.projects.filter((p) => p && p.path);
+  sel.replaceChildren(
+    ...[{ path: '', name: 'Me' }, ...projects].map((p) => {
+      const o = document.createElement('option');
+      o.value = p.path;
+      o.textContent = p.name || baseName(p.path);
+      return o;
+    }),
+  );
+  sel.value = projects.some((p) => p.path === keep) ? keep : '';
+  const sending = !!L.tasking && !L.tasking.stuck;
+  const b = $('taskform').querySelector('button');
+  b.disabled = !online || sending;
+  b.textContent = sending ? 'Sending...' : 'Send';
+  const held = L.hold || L.usage;
+  $('hold').hidden = !held && !L.control;
+  $('hold').classList.toggle('on', held);
+  $('holdtext').textContent = L.usage ? 'Held by a usage limit' : L.hold ? 'On hold' : '';
+  $('holdbtn').hidden = !L.control;
+  $('holdbtn').disabled = !online;
+  $('holdbtn').textContent = held ? 'Release' : 'Hold';
+  renderTasks();
+}
+
+function renderTasks() {
+  const L = botLink();
+  if (!L) return;
+  const sec = el('section', 'group');
+  const head = el('div', 'ghead');
+  head.append(el('h2', null, many() && !tabLink() ? `Tasks · ${L.pc.n}` : 'Tasks'));
+  sec.append(head);
+  // The bot lists them oldest first.
+  for (const t of L.tasks.slice().reverse()) sec.append(taskRow(t, L));
+  if (!L.tasks.length) sec.append(el('div', 'dim none', 'No tasks'));
+  $('tasks').replaceChildren(sec);
+}
+
+const firstLine = (text) => String(text).split('\n').map((l) => l.trim()).find(Boolean) || '';
+
+function taskRow(t, L) {
+  const [word, lamp, cls] = TASK[t.state] || [String(t.state || ''), '', ''];
+  const row = el('div', 'sess task ' + cls);
+  row.setAttribute('role', 'button');
+  row.tabIndex = 0;
+  const what = el('div', 'what');
+  const at = taskAt(t);
+  what.append(el('div', 'name', taskTitle(t)), el('div', 'line', at ? `${word} · ${ago(at)}` : word));
+  const said = TASK_ENDED.has(t.state) ? firstLine(taskSaid(t)) : '';
+  if (said) what.append(el('div', 'line said', said));
+  row.append(el('i', 'lamp ' + lamp), what);
+  if (isNew(L, t)) row.append(el('span', 'new', 'new'));
+  row.append(el('span', 'where', t.project ? baseName(t.project) : 'Me'));
+  row.onclick = () => openTask(t.intent, L);
+  return row;
+}
+
+// One task
+
+function shownTask() {
+  const L = state.tlink;
+  return (L && state.task && L.tasks.find((t) => t.intent === state.task)) || null;
+}
+
+function openTask(intent, L, replace) {
+  const again = replace || state.view === 'task';
+  if (state.task !== intent || state.tlink !== L) {
+    state.full = null;
+    state.saying = null;
+    $('saytext').value = '';
+    $('saytext').style.height = '';
+  }
+  state.task = intent;
+  state.tlink = L;
+  $('tnote').hidden = true;
+  show('task');
+  renderTitle();
+  renderTask();
+  $('taskbody').scrollTop = 0;
+  if (again) history.replaceState({ task: intent }, '');
+  else history.pushState({ task: intent }, '');
+}
+
+function closeTask() {
+  state.task = null;
+  state.tlink = null;
+  state.full = null;
+  state.saying = null;
+  if (state.view !== 'task') return;
+  show('list');
+  renderTitle();
+  renderList();
+}
+
+// "12 KB": a produced file's size.
+function sizeWords(n) {
+  if (!Number.isFinite(n) || n < 0) return '';
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  return `${(n / 1024 / 1024).toFixed(1)} MB`;
+}
+
+// A reply as the Folio view draws one, markdown and all; without
+// folio.js, as written.
+function replyNode(text) {
+  if (drawsFolios() && typeof window.Folio.markdown === 'function') {
+    try {
+      return window.Folio.markdown(text);
+    } catch {}
+  }
+  return el('pre', 'reply', text);
+}
+
+function renderTask() {
+  if (state.view !== 'task') return;
+  const L = state.tlink;
+  const t = shownTask();
+  const body = $('taskbody');
+  if (!t) {
+    $('say').hidden = true;
+    const gone = L && L.link === 'online' && L.greeted && (!L.bot || L.tasksListed);
+    body.replaceChildren(el('p', 'dim center', gone ? 'The bot does not list this task.' : 'Waiting for the bot...'));
+    return;
+  }
+  // Opened is read: the reply of this turn is no longer new.
+  const fresh = isNew(L, t);
+  seeTurn(L, t);
+  const [word, lamp, cls] = TASK[t.state] || [String(t.state || ''), '', ''];
+  const out = [];
+  const head = el('div', 'thead ' + cls);
+  const at = taskAt(t);
+  head.append(el('i', 'lamp ' + lamp), el('span', 'tstate', at ? `${word} · ${ago(at)}` : word));
+  if (fresh && taskSaid(t)) head.append(el('span', 'new', 'new'));
+  head.append(el('span', 'where', t.project ? baseName(t.project) : 'Me'));
+  out.push(head);
+  if (typeof t.branch === 'string' && t.branch) out.push(el('div', 'tbranch', t.branch));
+  // What it waits for is its session's card, the one the inbox shows.
+  const s = t.id && L.sessions.find((x) => x.id === t.id);
+  if (t.state === 'waiting' && s && phaseOf(s) === 'waiting' && !s.paused) out.push(card(s));
+  const said = fullOf(L, t) || taskSaid(t);
+  if (said) {
+    const reply = el('div', 'treply');
+    reply.append(replyNode(said));
+    out.push(reply);
+  }
+  const files = Array.isArray(t.files) ? t.files.filter((f) => f && typeof f.name === 'string') : [];
+  if (files.length) {
+    const box = el('div', 'tfiles');
+    for (const f of files) {
+      const row = el('div', 'file');
+      const name = el('span', 'fname');
+      name.append(el('b', null, f.name));
+      row.append(name, el('span', 'counts dim', sizeWords(f.size)));
+      box.append(row);
+    }
+    out.push(box);
+  }
+  body.replaceChildren(...out);
+  // The follow up for a task whose turn ended, Stop for one that has not
+  // got that far. A link that only watches has neither.
+  const online = L.link === 'online';
+  const hears = taskHears(t);
+  const stops = !TASK_ENDED.has(t.state);
+  const sending = !!state.saying;
+  const go = $('say').querySelector('button[type=submit]');
+  $('say').hidden = !L.control || !(hears || stops);
+  $('saytext').hidden = !hears;
+  go.hidden = !hears;
+  go.disabled = !online || sending;
+  go.textContent = sending ? 'Sending...' : 'Send';
+  $('taskstop').hidden = !stops;
+  $('taskstop').disabled = !online;
+}
+
+// The bot has the follow up: the words leave the field, unless the human
+// has typed others meanwhile.
+function saidTaken() {
+  const p = state.saying;
+  state.saying = null;
+  const field = $('saytext');
+  if (p && field.value.trim() === p.text) {
+    field.value = '';
+    field.style.height = '';
+  }
+  renderTask();
+}
+
+// A tasks entry may carry only the start of a long reply and says so. The
+// whole of it is the session's last reply, which the bot answers as any
+// PC does.
+function fullOf(L, t) {
+  if (t.reply_cut !== true || !t.id) return null;
+  const key = `${t.id}\n${turnOf(t)}\n${t.state}`;
+  if (!state.full || state.full.key !== key) {
+    state.full = { key, id: t.id, text: null };
+    send({ t: 'reply', id: t.id }, L);
+  }
+  return state.full.text;
+}
+
+function fullReply(L, msg) {
+  const f = state.full;
+  if (!f || state.tlink !== L || msg.id !== f.id || typeof msg.text !== 'string' || !msg.text) return;
+  f.text = msg.text;
+  renderTask();
+}
+
+$('tasktext').addEventListener('input', () => {
+  const t = $('tasktext');
+  t.style.height = '';
+  t.style.height = t.scrollHeight + 'px';
+});
+$('taskform').onsubmit = (ev) => {
+  ev.preventDefault();
+  const L = botLink();
+  const prompt = $('tasktext').value.trim();
+  if (!L || !L.control || L.link !== 'online' || !prompt) return;
+  if (L.tasking && !L.tasking.stuck) return;
+  haptic('send');
+  giveTask(L, prompt, $('taskproject').value);
+};
+$('holdbtn').onclick = () => {
+  const L = botLink();
+  if (!L || !L.control) return;
+  haptic('send');
+  send({ t: 'bot_hold', on: !(L.hold || L.usage) }, L);
+};
+$('say').onsubmit = (ev) => {
+  ev.preventDefault();
+  const L = state.tlink;
+  const t = shownTask();
+  const text = $('saytext').value.trim();
+  if (!L || !t || !L.control || L.link !== 'online' || !text || !taskHears(t) || state.saying) return;
+  haptic('send');
+  const p = (state.saying = { intent: t.intent, text, at: Date.now() });
+  send({ t: 'task_say', intent: t.intent, text }, L);
+  renderTask();
+  // The words stay in the field until the bot has them. They are not
+  // sent again by themselves: the task's own state says whether they
+  // arrived.
+  setTimeout(() => {
+    if (state.saying !== p) return;
+    state.saying = null;
+    renderTask();
+    tell(L, 'The bot did not answer.');
+  }, 20000);
+};
+$('saytext').addEventListener('keydown', (ev) => {
+  if (ev.key === 'Enter' && !ev.shiftKey) {
+    ev.preventDefault();
+    $('say').requestSubmit();
+  }
+});
+$('saytext').addEventListener('input', () => {
+  const t = $('saytext');
+  t.style.height = '';
+  t.style.height = t.scrollHeight + 'px';
+});
+$('taskstop').onclick = () => {
+  const L = state.tlink;
+  const t = shownTask();
+  if (!L || !t || !L.control || TASK_ENDED.has(t.state) || !confirm('Stop this task?')) return;
+  haptic('send');
+  send({ t: 'task_stop', intent: t.intent }, L);
+};
+
 // Starting and resuming
 
 // A note on whichever view is up, so an error is seen where it happened.
 function say(text) {
-  const note = { projects: $('pnote'), quests: $('qnote') }[state.view] || $('note');
+  const note = { projects: $('pnote'), quests: $('qnote'), task: $('tnote') }[state.view] || $('note');
   note.hidden = false;
   note.textContent = text;
 }
@@ -2250,7 +2709,7 @@ $('screenwrap').addEventListener('touchend', (ev) => {
 // slides the other way.
 // Asking has no back: it may be the first page after WorkOS's, and back
 // would go there. It has a Cancel of its own.
-const DEPTH = { unpaired: 0, asking: 0, list: 0, projects: 1, quests: 1, session: 1, diff: 2 };
+const DEPTH = { unpaired: 0, asking: 0, list: 0, projects: 1, quests: 1, task: 1, session: 1, diff: 2 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 function show(view) {
@@ -2259,7 +2718,7 @@ function show(view) {
   const leaving = from !== view && !$(from).hidden ? $(from) : null;
   // Measured while it still shows, since hidden it has no size.
   const where = leaving && leaving.getBoundingClientRect();
-  for (const v of ['unpaired', 'asking', 'list', 'projects', 'quests', 'session', 'diff']) $(v).hidden = v !== view;
+  for (const v of ['unpaired', 'asking', 'list', 'projects', 'quests', 'task', 'session', 'diff']) $(v).hidden = v !== view;
   $('back').hidden = DEPTH[view] === 0;
   renderTabs();
   renderStatus();
@@ -2301,8 +2760,11 @@ function watch(id, way, L = here()) {
   if (!L) return;
   const again = state.watching === id && state.wlink === L;
   // A session started from the projects view takes that view's place in
-  // history, so back goes to the session list.
-  const swap = (state.watching && !again) || state.view === 'projects' || state.view === 'quests';
+  // history, so back goes to the session list. One opened from a task
+  // takes the task's place the same way.
+  const swap = (state.watching && !again) || state.view === 'projects' || state.view === 'quests' || state.view === 'task';
+  state.task = null;
+  state.tlink = null;
   if (state.wlink && state.wlink !== L) send({ t: 'unwatch' }, state.wlink);
   state.wlink = L;
   state.watching = id;
@@ -2816,6 +3278,7 @@ $('back').onclick = () => history.back();
 window.addEventListener('popstate', () => {
   if (state.view === 'diff') return closeDiff();
   if (state.watching) return unwatch();
+  if (state.view === 'task') return closeTask();
   if (state.view === 'projects' || state.view === 'quests') {
     show('list');
     renderTitle();
@@ -2990,6 +3453,19 @@ function openFromPush() {
   const open = state.open;
   state.open = null;
   if (!open || !state.links.length) return;
+  if (open.task) {
+    // The task view waits for the bot's list by itself.
+    const bot = (open.pc && linkOf(open.pc)) || state.links.find((x) => x.tasks.some((t) => t.intent === open.task)) || state.links.find((x) => x.bot) || here() || state.links[0];
+    // Whatever view is up has its place in history already, and the task
+    // takes that place.
+    const deep = DEPTH[state.view] > 0;
+    if (state.watching) {
+      send({ t: 'unwatch' }, state.wlink);
+      clearWatch();
+    }
+    openTask(open.task, bot, deep);
+    return;
+  }
   const L = (open.pc && linkOf(open.pc)) || state.links.find((x) => x.sessions.some((s) => s.id === open.id)) || here() || state.links[0];
   watch(open.id, null, L);
   if (L.listed) sendHeldAnswer(L);
@@ -3003,9 +3479,13 @@ if ('serviceWorker' in navigator) {
   // A notification clicked while the page is open.
   navigator.serviceWorker.addEventListener('message', (ev) => {
     const d = ev.data || {};
-    if (d.t !== 'open' || typeof d.id !== 'string') return;
-    state.open = { id: d.id, pc: typeof d.pc === 'string' ? d.pc : '' };
-    if (d.answer) holdAnswer(state.open, d.answer);
+    if (d.t !== 'open') return;
+    const pc = typeof d.pc === 'string' ? d.pc : '';
+    if (typeof d.task === 'string' && d.task) state.open = { task: d.task, pc };
+    else if (typeof d.id === 'string') {
+      state.open = { id: d.id, pc };
+      if (d.answer) holdAnswer(state.open, d.answer);
+    } else return;
     openFromPush();
   });
 }

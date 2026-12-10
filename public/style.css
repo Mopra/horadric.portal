@@ -283,7 +283,7 @@ code { font-family: var(--hd-mono); color: var(--hd-code); }
   font-size: 14px;
 }
 #keys button:active { background: var(--hd-key-low); box-shadow: inset 0 1px 0 var(--hd-hollow-shade); }
-#send {
+#send, #say {
   display: flex;
   gap: 8px;
   /* The home indicator's inset is room enough under the row; 8px more on
@@ -292,7 +292,7 @@ code { font-family: var(--hd-mono); color: var(--hd-code); }
   background: var(--hd-plate);
   flex: none;
 }
-#text {
+#text, #saytext {
   flex: 1;
   resize: none;
   min-height: 42px;
@@ -317,7 +317,7 @@ code { font-family: var(--hd-mono); color: var(--hd-code); }
 }
 #send .clip.busy { color: var(--hd-accent); animation: pulse 1s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { #send .clip.busy { animation: none; } }
-#send button:not(.clip) {
+#send button:not(.clip), #say button {
   padding: 0 16px;
   border-radius: 10px;
   border: 1px solid var(--hd-key-side);
@@ -413,7 +413,7 @@ code { font-family: var(--hd-mono); color: var(--hd-code); }
 #createhint.bad { color: var(--hd-error); }
 .root .rpath { margin: -2px 0 6px 4px; font-size: 11px; color: var(--hd-legend); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder { padding: 10px 12px; }
-.folder .git { flex: none; font-size: 11px; color: var(--hd-done); border: 1px solid rgba(61, 214, 140, 0.4); border-radius: 4px; padding: 1px 5px; }
+.folder .git, .task .new, .thead .new { flex: none; font-size: 11px; color: var(--hd-done); border: 1px solid rgba(61, 214, 140, 0.4); border-radius: 4px; padding: 1px 5px; }
 
 /* Long press a session: rename, stop, copy its last reply */
 .sess, #title { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
@@ -543,7 +543,7 @@ html { overflow: hidden; }
 .ctop { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--hd-waiting); }
 .cage { color: var(--hd-dim); }
 .cpc { color: var(--hd-legend); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sess .where { flex: none; max-width: 30%; font-size: 11px; color: var(--hd-legend); border: 1px solid var(--hd-hollow-light); border-radius: 4px; padding: 1px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sess .where, .thead .where { flex: none; max-width: 30%; font-size: 11px; color: var(--hd-legend); border: 1px solid var(--hd-hollow-light); border-radius: 4px; padding: 1px 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cwhat { margin: 6px 0 10px; font-size: 15px; word-break: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .cbtns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .cbtns .link { margin-left: auto; }
@@ -565,7 +565,7 @@ html { overflow: hidden; }
 .lamp.blocked { background: var(--hd-error); }
 .addquest { margin: 0 0 8px; }
 .addquest input { flex-basis: 100%; }
-.addquest textarea {
+.addquest textarea, .taskform textarea {
   flex-basis: 100%;
   min-width: 0;
   padding: 10px 12px;
@@ -604,7 +604,7 @@ html { overflow: hidden; }
 }
 #changes.open .chev { transform: rotate(-135deg) translateY(-2px); }
 #changelist { max-height: 40vh; overflow-y: auto; border-top: 1px solid var(--hd-hollow-light); }
-#changelist .file {
+#changelist .file, .tfiles .file {
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -667,4 +667,35 @@ html { overflow: hidden; }
 #diffbody .center { font-family: var(--hd-ui); }
 
 /* The keyboard covers the home indicator, so its inset is not needed. */
-body.kb #send { padding-bottom: 8px; }
+body.kb #send, body.kb #say { padding-bottom: 8px; }
+
+/* The bot: giving it a task, its tasks, one task and its reply */
+.taskform select { flex: 1; }
+.hold { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 12px 0; padding: 0 4px; font-size: 13px; color: var(--hd-dim); }
+.hold.on { color: var(--hd-waiting); }
+#tasks { margin-bottom: 8px; }
+.task { align-items: flex-start; padding: 10px 12px; }
+.task .lamp { margin-top: 5px; }
+.task .where, .task .new { margin-top: 2px; }
+.task.done .line { color: var(--hd-done); }
+.task.failed { border-color: var(--hd-error-dim); }
+.task.failed .line { color: var(--hd-error); }
+.task.working .line { color: var(--hd-rune); }
+.task .line.said { color: var(--hd-dim); }
+#task { display: flex; flex-direction: column; overflow: hidden; }
+#taskbody { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; -webkit-overflow-scrolling: touch; }
+#taskbody .card { margin-top: 12px; }
+.thead { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--hd-dim); }
+.thead .tstate { flex: 1; min-width: 0; }
+.thead.waiting .tstate { color: var(--hd-waiting); }
+.thead.done .tstate { color: var(--hd-done); }
+.thead.failed .tstate { color: var(--hd-error); }
+.thead.working .tstate { color: var(--hd-rune); }
+.tbranch { margin-top: 8px; font: 12px var(--hd-mono); color: var(--hd-code); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+.treply { margin-top: 14px; font: 15px/1.5 var(--hd-ui); color: var(--hd-read); -webkit-user-select: text; user-select: text; }
+.treply .reply { max-height: none; }
+.tfiles { margin-top: 14px; border-top: 1px solid var(--hd-hollow-light); }
+.tfiles .file { padding: 9px 4px; }
+#say { justify-content: flex-end; padding-top: 8px; }
+#say button { min-height: 42px; }
+#say #taskstop { color: var(--hd-error); }

@@ -1,0 +1,404 @@
+// The bot on the phone page (docs/PORTAL.md, "Protocol v3: the bot"): the
+// page run against a stand-in PC, see page.js. What it sends, and what the
+// human would see.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const { openPage, visible, PC_ID } = require('./page');
+
+const now = () => Math.floor(Date.now() / 1000);
+
+function entry(over = {}) {
+  return {
+    intent: 'i1',
+    id: 's1',
+    state: 'working',
+    project: '',
+    title: 'Book the dentist',
+    branch: '',
+    kind: 'files',
+    files: [],
+    reply: '',
+    reply_cut: false,
+    turn: 0,
+    by: 'phone',
+    at: now() - 180,
+    ended: false,
+    ...over,
+  };
+}
+const tasks = (list, over = {}) => ({ t: 'tasks', hold: false, usage: false, list, ...over });
+
+// A page whose machine said it is a bot, with one project to pick.
+async function bot(hello = {}, options) {
+  const p = openPage(options);
+  await p.pc.greet({ bot: 1, ...hello });
+  await p.pc.say({ t: 'projects', list: [{ path: '/srv/acme', name: 'acme' }] });
+  await p.pc.say({ t: 'sessions', list: [] });
+  await p.pc.say(tasks([]));
+  return p;
+}
+
+const sendButton = (p) => p.$('taskform').querySelector('button');
+const rows = (p) => p.$('tasks').querySelectorAll('.task');
+const texts = (node, sel) => node.querySelectorAll(sel).map((n) => n.textContent);
+
+test('a machine that is not a bot shows nothing of the bot and is sent nothing of it', async () => {
+  const p = openPage();
+  await p.pc.greet({});
+  await p.pc.say({ t: 'sessions', list: [] });
+  // Even a tasks message from it changes nothing.
+  await p.pc.say(tasks([entry({ state: 'done', reply: 'Booked.' })]));
+  assert.ok(!visible(p.$('bot')));
+  assert.ok(!visible(p.$('tasks')));
+  assert.strictEqual(rows(p).length, 0);
+  p.$('tasktext').value = 'Book the dentist';
+  p.$('taskform').requestSubmit();
+  p.$('holdbtn').click();
+  await p.pc.quiet();
+  assert.deepStrictEqual(p.pc.got().map((m) => m.t), ['hello']);
+});
+
+test('a bot shows the composer, with Me before its projects', async () => {
+  const p = await bot();
+  assert.ok(visible(p.$('taskform')));
+  assert.ok(visible(p.$('tasks')));
+  assert.deepStrictEqual(texts(p.$('taskproject'), 'option'), ['Me', 'acme']);
+  assert.strictEqual(p.$('taskproject').value, '');
+  assert.strictEqual(p.$('tasks').textContent, 'TasksNo tasks');
+});
+
+test('a task with no project names none, and one in a project names its path', async () => {
+  const p = await bot();
+  p.$('tasktext').value = '  Book the dentist  ';
+  sendButton(p).click();
+  const first = await p.pc.next('task');
+  assert.match(first.intent, /^[0-9a-f]{32}$/);
+  assert.strictEqual(first.prompt, 'Book the dentist');
+  assert.ok(!('project' in first));
+  assert.ok(!('model' in first));
+  // Until the bot answers, a second press sends nothing.
+  assert.ok(sendButton(p).disabled);
+  assert.strictEqual(sendButton(p).textContent, 'Sending...');
+  await p.pc.say({ t: 'tasked', intent: first.intent, id: 's1', kind: 'files', branch: '' });
+  assert.strictEqual(p.$('tasktext').value, '');
+  assert.ok(!sendButton(p).disabled);
+
+  p.$('tasktext').value = 'Fix the build';
+  p.$('taskproject').value = '/srv/acme';
+  sendButton(p).click();
+  const second = await p.pc.next('task', 2);
+  assert.strictEqual(second.project, '/srv/acme');
+  assert.notStrictEqual(second.intent, first.intent);
+});
+
+test('a task resent after a dropped connection keeps its intent until the bot answers', async () => {
+  const p = await bot();
+  p.$('tasktext').value = 'Book the dentist';
+  sendButton(p).click();
+  const first = await p.pc.next('task');
+  // The answer never came: the connection dropped. After the next hello
+  // the page sends the same task again, by itself.
+  await p.pc.drop();
+  await p.pc.greet({ bot: 1 });
+  const again = await p.pc.next('task');
+  assert.strictEqual(again.intent, first.intent);
+  assert.strictEqual(again.prompt, 'Book the dentist');
+  await p.pc.drop();
+  await p.pc.greet({ bot: 1 });
+  assert.strictEqual((await p.pc.next('task')).intent, first.intent);
+  // Answered, it is sent no more, and the next press is a new task.
+  await p.pc.say({ t: 'tasked', intent: first.intent, id: '', kind: 'files', branch: '' });
+  await p.pc.drop();
+  await p.pc.greet({ bot: 1 });
+  await p.pc.quiet();
+  assert.strictEqual(p.pc.sent('task').length, 0);
+  p.$('tasktext').value = 'Book the dentist';
+  sendButton(p).click();
+  assert.notStrictEqual((await p.pc.next('task')).intent, first.intent);
+});
+
+test('a task the list shows was taken, though its answer was lost', async () => {
+  const p = await bot();
+  p.$('tasktext').value = 'Book the dentist';
+  sendButton(p).click();
+  const sent = await p.pc.next('task');
+  await p.pc.drop();
+  await p.pc.greet({ bot: 1 });
+  await p.pc.say(tasks([entry({ intent: sent.intent, state: 'queued', id: '' })]));
+  assert.strictEqual(p.$('tasktext').value, '');
+  assert.ok(!sendButton(p).disabled);
+});
+
+test('a refusal shows its reason and keeps the words', async () => {
+  const p = await bot();
+  p.$('tasktext').value = 'Book the dentist';
+  sendButton(p).click();
+  const sent = await p.pc.next('task');
+  // One about another press is not about this one.
+  await p.pc.say({ t: 'error', for: 'task', intent: 'other', text: 'old' });
+  assert.ok(sendButton(p).disabled);
+  await p.pc.say({ t: 'error', for: 'task', intent: sent.intent, text: 'The bot is on hold.' });
+  assert.ok(visible(p.$('note')));
+  assert.strictEqual(p.$('note').textContent, 'The bot is on hold.');
+  assert.strictEqual(p.$('tasktext').value, 'Book the dentist');
+  assert.ok(!sendButton(p).disabled);
+  assert.strictEqual(sendButton(p).textContent, 'Send');
+  // The refused press is over: the same words pressed again are a new task.
+  sendButton(p).click();
+  assert.notStrictEqual((await p.pc.next('task', 2)).intent, sent.intent);
+});
+
+test('tasks are listed newest first, each in its state', async () => {
+  const p = await bot();
+  const states = ['queued', 'starting', 'working', 'waiting', 'done', 'failed', 'stopped'];
+  await p.pc.say(
+    tasks(
+      states.map((state, i) =>
+        entry({ intent: 'i' + i, id: 's' + i, state, title: 'Task ' + state, reply: state === 'done' ? '\nBooked for Friday.\nMore.' : state === 'failed' ? 'The push was refused.' : 'said', project: i === 2 ? '/srv/acme' : '' }),
+      ),
+    ),
+  );
+  const list = rows(p);
+  assert.deepStrictEqual(list.map((r) => r.querySelector('.name').textContent), states.slice().reverse().map((s) => 'Task ' + s));
+  const by = Object.fromEntries(list.map((r) => [r.querySelector('.name').textContent.slice(5), r]));
+  const lamp = (s) => by[s].querySelector('.lamp').className;
+  const line = (s) => by[s].querySelector('.line').textContent;
+  assert.strictEqual(line('queued'), 'Queued · 3m');
+  assert.strictEqual(lamp('queued'), 'lamp idle');
+  assert.strictEqual(line('starting'), 'Starting · 3m');
+  assert.strictEqual(lamp('starting'), 'lamp working');
+  assert.strictEqual(line('working'), 'Working · 3m');
+  assert.strictEqual(lamp('working'), 'lamp working');
+  assert.strictEqual(line('waiting'), 'Waiting · 3m');
+  assert.strictEqual(lamp('waiting'), 'lamp waiting');
+  assert.ok(by.waiting.classList.contains('waiting'));
+  assert.strictEqual(line('done'), 'Done · 3m');
+  assert.strictEqual(lamp('done'), 'lamp review');
+  assert.strictEqual(line('failed'), 'Failed · 3m');
+  assert.strictEqual(lamp('failed'), 'lamp blocked');
+  assert.strictEqual(line('stopped'), 'Stopped · 3m');
+  assert.strictEqual(lamp('stopped'), 'lamp ended');
+  // The start of the reply for a task that is done, and why one failed.
+  assert.strictEqual(by.done.querySelector('.said').textContent, 'Booked for Friday.');
+  assert.strictEqual(by.failed.querySelector('.said').textContent, 'The push was refused.');
+  assert.strictEqual(by.working.querySelector('.said'), null);
+  // No project is the human's own.
+  assert.strictEqual(by.done.querySelector('.where').textContent, 'Me');
+  assert.strictEqual(by.working.querySelector('.where').textContent, 'acme');
+});
+
+test('a new turn marks the reply as new until the task is opened', async () => {
+  const p = await bot();
+  await p.pc.say(tasks([entry({ state: 'working', turn: 0 })]));
+  assert.strictEqual(rows(p)[0].querySelector('.new'), null);
+  await p.pc.say(tasks([entry({ state: 'done', turn: 1, reply: 'Booked for Friday.' })]));
+  assert.strictEqual(rows(p)[0].querySelector('.new').textContent, 'new');
+  rows(p)[0].click();
+  assert.ok(visible(p.$('task')));
+  assert.strictEqual(p.$('title').textContent, 'Book the dentist');
+  p.run('history.back()');
+  assert.ok(visible(p.$('list')));
+  assert.strictEqual(rows(p)[0].querySelector('.new'), null);
+  // The same turn told again is not new, the next one is.
+  await p.pc.say(tasks([entry({ state: 'done', turn: 1, reply: 'Booked for Friday.' })]));
+  assert.strictEqual(rows(p)[0].querySelector('.new'), null);
+  await p.pc.say(tasks([entry({ state: 'done', turn: 2, reply: 'Moved to Monday.' })]));
+  assert.strictEqual(rows(p)[0].querySelector('.new').textContent, 'new');
+  // A turn that ends while the task is open is read as it comes.
+  rows(p)[0].click();
+  await p.pc.say(tasks([entry({ state: 'done', turn: 3, reply: 'Moved to Tuesday.' })]));
+  assert.match(p.$('taskbody').textContent, /Moved to Tuesday\./);
+  p.run('history.back()');
+  assert.strictEqual(rows(p)[0].querySelector('.new'), null);
+});
+
+test('a task opens with its reply, its branch or its files, a follow up and stop', async () => {
+  const p = await bot({}, { folio: true });
+  await p.pc.say(
+    tasks([
+      entry({ intent: 'home', id: 's1', state: 'done', turn: 1, reply: '**Booked** for Friday.', files: [{ name: 'notes/visit.md', size: 2048 }, { name: 'receipt.pdf', size: 300 }] }),
+      entry({ intent: 'repo', id: 's2', state: 'working', title: 'Fix the build', project: '/srv/acme', kind: 'branch', branch: 'bot/fix-the-build' }),
+    ]),
+  );
+  rows(p)[1].click();
+  const body = p.$('taskbody');
+  assert.strictEqual(body.querySelector('.tstate').textContent, 'Done · 3m');
+  // Markdown is drawn, not shown as written.
+  assert.strictEqual(body.querySelector('.treply').querySelector('strong').textContent, 'Booked');
+  assert.strictEqual(body.querySelector('.tbranch'), null);
+  assert.deepStrictEqual(texts(body.querySelector('.tfiles'), '.file'), ['notes/visit.md2 KB', 'receipt.pdf300 B']);
+  // More can be said to it, and its turn being over there is nothing to stop.
+  assert.ok(visible(p.$('say')));
+  assert.ok(!visible(p.$('taskstop')));
+  const say = p.$('say').querySelector('button[type=submit]');
+  p.$('saytext').value = 'Make it Monday instead';
+  say.click();
+  assert.deepStrictEqual(pick(await p.pc.next('task_say')), { t: 'task_say', intent: 'home', text: 'Make it Monday instead' });
+  // The words stay until the bot has them, and go out once.
+  assert.strictEqual(p.$('saytext').value, 'Make it Monday instead');
+  assert.ok(say.disabled);
+  say.click();
+  await p.pc.say({ t: 'tasked', intent: 'home', id: 's1', kind: 'files', branch: '' });
+  assert.strictEqual(p.$('saytext').value, '');
+  assert.ok(!say.disabled);
+  await p.pc.quiet();
+  assert.strictEqual(p.pc.sent('task_say').length, 1);
+
+  p.run('history.back()');
+  rows(p)[0].click();
+  assert.strictEqual(p.$('title').textContent, 'Fix the build');
+  assert.strictEqual(body.querySelector('.tbranch').textContent, 'bot/fix-the-build');
+  assert.strictEqual(body.querySelector('.tfiles'), null);
+  assert.ok(visible(p.$('taskstop')));
+  p.$('taskstop').click();
+  assert.deepStrictEqual(pick(await p.pc.next('task_stop')), { t: 'task_stop', intent: 'repo' });
+});
+
+// A message without the connection's id and count.
+function pick(m) {
+  const { s, n, ...rest } = m;
+  return rest;
+}
+
+test('a follow up that is refused stays in its field, with the reason', async () => {
+  const p = await bot();
+  await p.pc.say(tasks([entry({ state: 'failed', turn: 1, reply: 'The push was refused.' })]));
+  rows(p)[0].click();
+  const say = p.$('say').querySelector('button[type=submit]');
+  p.$('saytext').value = 'Try again';
+  say.click();
+  const sent = await p.pc.next('task_say');
+  await p.pc.say({ t: 'error', for: 'task_say', intent: sent.intent, text: 'Two tasks are at work already.' });
+  assert.ok(visible(p.$('tnote')));
+  assert.strictEqual(p.$('tnote').textContent, 'Two tasks are at work already.');
+  assert.strictEqual(p.$('saytext').value, 'Try again');
+  assert.ok(!say.disabled);
+});
+
+test('a follow up is offered only to a task whose turn ended and whose session lives', async () => {
+  const p = await bot();
+  const shows = async (over) => {
+    await p.pc.say(tasks([entry(over)]));
+    if (!visible(p.$('task'))) rows(p)[0].click();
+    return { say: visible(p.$('saytext')), stop: visible(p.$('taskstop')) };
+  };
+  assert.deepStrictEqual(await shows({ state: 'queued', id: '' }), { say: false, stop: true });
+  assert.deepStrictEqual(await shows({ state: 'working' }), { say: false, stop: true });
+  assert.deepStrictEqual(await shows({ state: 'waiting' }), { say: false, stop: true });
+  assert.deepStrictEqual(await shows({ state: 'done', turn: 1 }), { say: true, stop: false });
+  assert.deepStrictEqual(await shows({ state: 'failed', turn: 1 }), { say: true, stop: false });
+  assert.deepStrictEqual(await shows({ state: 'stopped' }), { say: false, stop: false });
+  // Over for good: its session is gone and nothing more can be said.
+  assert.deepStrictEqual(await shows({ state: 'done', turn: 1, ended: true }), { say: false, stop: false });
+  // Whatever is pressed then, nothing is sent.
+  p.$('saytext').value = 'More';
+  p.$('say').requestSubmit();
+  p.$('taskstop').click();
+  await p.pc.quiet();
+  assert.strictEqual(p.pc.sent('task_say').length + p.pc.sent('task_stop').length, 0);
+});
+
+test('a reply that was cut is asked for whole, by its session', async () => {
+  const p = await bot();
+  await p.pc.say(tasks([entry({ id: 's7', state: 'done', turn: 1, reply: 'The start', reply_cut: true })]));
+  rows(p)[0].click();
+  assert.match(p.$('taskbody').textContent, /The start/);
+  assert.deepStrictEqual(pick(await p.pc.next('reply')), { t: 'reply', id: 's7' });
+  await p.pc.say({ t: 'reply', id: 's7', text: 'The start and all the rest' });
+  assert.match(p.$('taskbody').textContent, /The start and all the rest/);
+  // The same entry told again asks nothing more.
+  await p.pc.say(tasks([entry({ id: 's7', state: 'done', turn: 1, reply: 'The start', reply_cut: true })]));
+  assert.match(p.$('taskbody').textContent, /The start and all the rest/);
+  await p.pc.quiet();
+  assert.strictEqual(p.pc.sent('reply').length, 1);
+  // A reply that is whole is not asked for.
+  const q = await bot();
+  await q.pc.say(tasks([entry({ state: 'done', turn: 1, reply: 'All of it' })]));
+  rows(q)[0].click();
+  await q.pc.quiet();
+  assert.strictEqual(q.pc.sent('reply').length, 0);
+});
+
+test('a waiting task shows what its session asks, as the inbox does', async () => {
+  const p = await bot();
+  const ask = { kind: 'permission', tool: 'Bash', detail: 'rm -rf build', options: [{ label: 'Yes', keys: '1' }, { label: 'No', keys: '\u001b' }], since: now() - 30 };
+  await p.pc.say({ t: 'sessions', list: [{ id: 's1', name: 'dentist', project: 'home', phase: 'waiting', line: '', ask }] });
+  await p.pc.say(tasks([entry({ state: 'waiting' })]));
+  rows(p)[0].click();
+  const card = p.$('taskbody').querySelector('.card');
+  assert.match(card.textContent, /Bash: rm -rf build/);
+  card.querySelector('.pill').click();
+  assert.deepStrictEqual(pick(await p.pc.next('input')), { t: 'input', id: 's1', data: '1' });
+  assert.match(p.$('taskbody').querySelector('.card').textContent, /Sent: Yes/);
+});
+
+test('the hold switch shows what holds the bot and asks for the other', async () => {
+  const p = await bot();
+  assert.ok(visible(p.$('holdbtn')));
+  assert.strictEqual(p.$('holdtext').textContent, '');
+  assert.strictEqual(p.$('holdbtn').textContent, 'Hold');
+  p.$('holdbtn').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_hold')), { t: 'bot_hold', on: true });
+  // Nothing shows as held until the bot says so.
+  assert.strictEqual(p.$('holdbtn').textContent, 'Hold');
+  await p.pc.say(tasks([], { hold: true }));
+  assert.strictEqual(p.$('holdtext').textContent, 'On hold');
+  assert.strictEqual(p.$('holdbtn').textContent, 'Release');
+  p.$('holdbtn').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_hold', 2)), { t: 'bot_hold', on: false });
+  // A usage limit holds it too, and the same switch frees it.
+  await p.pc.say(tasks([], { usage: true }));
+  assert.strictEqual(p.$('holdtext').textContent, 'Held by a usage limit');
+  p.$('holdbtn').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_hold', 3)), { t: 'bot_hold', on: false });
+});
+
+test('a phone that may only watch sees the tasks and replies, and no controls', async () => {
+  const p = await bot({ control: false });
+  await p.pc.say(tasks([entry({ state: 'working' }), entry({ intent: 'i2', id: 's2', state: 'done', turn: 1, reply: 'Booked.' })], { hold: true }));
+  assert.ok(!visible(p.$('taskform')));
+  assert.ok(!visible(p.$('holdbtn')));
+  // What holds the bot is still said.
+  assert.ok(visible(p.$('holdtext')));
+  assert.strictEqual(p.$('holdtext').textContent, 'On hold');
+  assert.strictEqual(rows(p).length, 2);
+  rows(p)[0].click();
+  assert.match(p.$('taskbody').textContent, /Booked\./);
+  assert.ok(!visible(p.$('say')));
+  p.run('history.back()');
+  rows(p)[1].click();
+  assert.ok(!visible(p.$('say')));
+  assert.ok(!visible(p.$('taskstop')));
+  // Nothing that needs control leaves the page, whatever is pressed.
+  p.$('saytext').value = 'More';
+  p.$('say').requestSubmit();
+  p.$('taskstop').click();
+  p.$('holdbtn').click();
+  p.$('tasktext').value = 'Book the dentist';
+  p.$('taskform').requestSubmit();
+  await p.pc.quiet();
+  assert.deepStrictEqual(p.pc.got().map((m) => m.t), ['hello']);
+});
+
+test('a notification about a task opens it, before or after the bot lists it', async () => {
+  // The page was shut: the link carries the task, and the view waits for
+  // the bot's list.
+  const p = openPage({ hash: '#t=i1&pc=' + PC_ID });
+  assert.ok(visible(p.$('task')));
+  assert.match(p.$('taskbody').textContent, /Waiting for the bot/);
+  await p.pc.greet({ bot: 1 });
+  await p.pc.say({ t: 'sessions', list: [] });
+  await p.pc.say(tasks([entry({ state: 'done', turn: 1, reply: 'Booked for Friday.' })]));
+  assert.strictEqual(p.$('title').textContent, 'Book the dentist');
+  assert.match(p.$('taskbody').textContent, /Booked for Friday\./);
+  // The page was open: the service worker tells it.
+  const q = await bot();
+  await q.pc.say(tasks([entry({ state: 'failed', turn: 1, reply: 'The push was refused.' })]));
+  q.fromWorker({ t: 'open', task: 'i1', pc: PC_ID });
+  assert.ok(visible(q.$('task')));
+  assert.match(q.$('taskbody').textContent, /The push was refused\./);
+  // A task the bot does not list says so.
+  q.fromWorker({ t: 'open', task: 'gone', pc: PC_ID });
+  assert.match(q.$('taskbody').textContent, /does not list this task/);
+});

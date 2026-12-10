@@ -142,3 +142,61 @@ test('a click on the body of a push with buttons only opens the session', async 
   await w.fire('notificationclick', click(offered));
   assert.deepStrictEqual(w.seen.opened, ['/#s=s9&pc=p1']);
 });
+
+// The bot's word that a task's turn ended (docs/PORTAL.md, "Protocol v3:
+// the bot").
+
+const ended = { pc: 'p1', id: 's9', intent: 'i7', project: '', title: 'Book the dentist', body: 'Booked for Friday at nine.', waiting: 0 };
+
+test('a done push shows the task and the start of its reply, with no buttons', async () => {
+  const w = worker();
+  await w.fire('push', push({ ...ended, kind: 'done', options: [{ label: 'Yes', keys: '1' }] }));
+  assert.strictEqual(w.seen.shown.length, 1);
+  const n = w.seen.shown[0];
+  assert.strictEqual(n.title, 'Done: Book the dentist');
+  assert.strictEqual(n.body, 'Booked for Friday at nine.');
+  assert.strictEqual(n.tag, 'horadric-task-i7');
+  assert.strictEqual(n.actions, undefined);
+  assert.deepStrictEqual(n.data, { id: 's9', pc: 'p1', task: 'i7' });
+  assert.deepStrictEqual(w.seen.badges, [0]);
+});
+
+test('a failed push says so, and a later turn of the task takes its place', async () => {
+  const w = worker();
+  await w.fire('push', push({ ...ended, kind: 'failed', body: 'The push was refused.' }));
+  await w.fire('push', push({ ...ended, kind: 'done', title: 'Done: Book the dentist' }));
+  assert.deepStrictEqual(w.seen.shown.map((n) => n.title), ['Failed: Book the dentist', 'Done: Book the dentist']);
+  assert.strictEqual(w.seen.shown[0].body, 'The push was refused.');
+  assert.strictEqual(w.seen.shown[0].tag, w.seen.shown[1].tag);
+});
+
+test('a waiting push about a task, or a kind not known, is shown as a wait with its buttons', async () => {
+  for (const kind of ['waiting', 'later', undefined]) {
+    const w = worker();
+    await w.fire('push', push({ ...ended, kind, title: 'Allow Bash?', options: [{ label: 'Yes', keys: '1' }], since: 5 }));
+    const n = w.seen.shown[0];
+    assert.strictEqual(n.title, 'Allow Bash?');
+    assert.strictEqual(n.tag, 'horadric-s9');
+    assert.deepStrictEqual(n.actions, [{ action: '0', title: 'Yes' }]);
+    assert.deepStrictEqual(n.data, { id: 's9', pc: 'p1', options: [{ label: 'Yes', keys: '1' }], since: 5 });
+  }
+});
+
+test('a tap on a done or failed push opens that task', async () => {
+  const shut = worker();
+  await shut.fire('notificationclick', click({ id: 's9', pc: 'p1', task: 'i7' }));
+  assert.deepStrictEqual(shut.seen.opened, ['/#t=i7&pc=p1']);
+  const up = worker({ clients: ['https://portal.horadric.dev/'] });
+  await up.fire('notificationclick', click({ id: 's9', pc: 'p1', task: 'i7' }));
+  assert.deepStrictEqual(up.seen.posted, [{ t: 'open', task: 'i7', pc: 'p1' }]);
+  assert.strictEqual(up.seen.focused, 1);
+});
+
+test('a done push that names no task opens its session, and one with neither the page', async () => {
+  const w = worker();
+  await w.fire('push', push({ pc: 'p1', id: 's9', title: 'Book the dentist', kind: 'done' }));
+  assert.strictEqual(w.seen.shown[0].tag, 'horadric-task-s9');
+  await w.fire('notificationclick', click(w.seen.shown[0].data));
+  await w.fire('notificationclick', click({ id: '', pc: 'p1', task: '' }));
+  assert.deepStrictEqual(w.seen.opened, ['/#s=s9&pc=p1', '/']);
+});

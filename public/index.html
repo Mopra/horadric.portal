@@ -68,7 +68,16 @@
 <main id="list" class="view" hidden>
   <div id="note" class="note" hidden></div>
   <div id="listtools" class="tools"><button id="openquests" class="pill">Quests</button><button id="openproject" class="pill">Open project</button></div>
+  <section id="bot" hidden>
+    <form id="taskform" class="create taskform">
+      <textarea id="tasktext" rows="2" placeholder="Task" autocomplete="off" autocapitalize="sentences" maxlength="16000"></textarea>
+      <select id="taskproject" aria-label="Project"></select>
+      <button type="submit" class="pill">Send</button>
+    </form>
+    <div id="hold" class="hold" hidden><span id="holdtext"></span><button id="holdbtn" type="button" class="resume"></button></div>
+  </section>
   <div id="inbox" hidden></div>
+  <div id="tasks" hidden></div>
   <div id="groups"></div>
   <div id="empty" class="dim center" hidden>No sessions on this PC.</div>
   <footer class="foot">
@@ -134,6 +143,16 @@
     <input id="photo" type="file" accept="image/*" hidden>
     <textarea id="text" rows="1" placeholder="Message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"></textarea>
     <button type="button" id="stop" hidden>Stop</button>
+    <button type="submit">Send</button>
+  </form>
+</main>
+
+<main id="task" class="view" hidden>
+  <div id="tnote" class="note" hidden></div>
+  <div id="taskbody"></div>
+  <form id="say" hidden>
+    <textarea id="saytext" rows="1" placeholder="Follow up" maxlength="16000" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"></textarea>
+    <button type="button" id="taskstop" hidden>Stop</button>
     <button type="submit">Send</button>
   </form>
 </main>
