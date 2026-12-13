@@ -747,6 +747,15 @@ body.kb #send, body.kb #say { padding-bottom: 8px; }
 .sched .toggle { color: var(--hd-dim); background: var(--hd-key-top); }
 .sched .toggle.on { color: var(--hd-accent); background: var(--hd-accent-faint); }
 .sched.closing { opacity: 0.5; }
+
+/* The bot's sensors: what each last saw, its switch, and its tools on a tap */
+#sensors { margin-bottom: 8px; }
+.sensor .last.fired, .sensor .why.fired { color: var(--hd-waiting); }
+.sensor .last.error, .sensor .why.error { color: var(--hd-error); }
+.sensor .why { margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sensor.off .last, .sensor.off .why { color: var(--hd-dim); }
+.stools { display: flex; justify-content: flex-end; gap: 8px; margin: -2px 0 8px; }
+.stools .sremove { color: var(--hd-error); background: var(--hd-key-top); }
 .schedform textarea {
   flex-basis: 100%;
   min-width: 0;

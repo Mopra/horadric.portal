@@ -217,6 +217,11 @@ function newLink(pc) {
     schedules: false, // the hello said "schedules":1 too: it keeps recurring tasks
     scheds: [], // the bot's schedules as its last tasks message listed them
     dropping: new Set(), // ids of schedules a remove went out for, dimmed until the next tasks
+    sensing: false, // the hello said "sensors":1 too: it runs the bot's sensors
+    sensors: [], // the bot's sensors as its last tasks message listed them
+    unsensing: new Set(), // ids of sensors a remove went out for, dimmed until the next tasks
+    probing: null, // the id of a sensor a run now went out for
+    sensorOpen: null, // the id of the sensor whose Run now and Remove are shown
     projecting: null, // { name, url, at, stuck }: a project sent and not yet answered
   };
 }
@@ -705,6 +710,8 @@ function onMessage(L, msg) {
       L.projecting = null;
       if (!L.bot) Object.assign(L, { tasks: [], hold: false, usage: false, tasking: null, repos: [] });
       if (!L.schedules) L.scheds = [];
+      L.sensing = L.bot && msg.sensors === 1;
+      if (!L.sensing) L.sensors = [];
       if (watched && state.watching) {
         // The PC streams a Folio from scratch on every watch.
         if (state.fview && typeof state.fview.reset === 'function') state.fview.reset();
@@ -882,6 +889,10 @@ function onMessage(L, msg) {
         else L.closing.clear();
         renderTasks();
         tell(L, msg.text || 'The bot did not close the task.');
+        break;
+      }
+      if (typeof msg.for === 'string' && msg.for.startsWith('bot_sensor')) {
+        sensorRefused(L, msg);
         break;
       }
       if (typeof msg.for === 'string' && msg.for.startsWith('bot_schedule')) {
@@ -1533,6 +1544,7 @@ function gotTasks(L, msg) {
   }
   pruneTurns(L);
   gotScheds(L, msg);
+  gotSensors(L, msg);
   renderBot();
   if (state.tlink === L) {
     renderTask();
@@ -1603,6 +1615,7 @@ function renderBot() {
   $('bot').hidden = !L;
   $('tasks').hidden = !L;
   $('scheds').hidden = !L || !L.schedules;
+  $('sensors').hidden = !sensing(L);
   if (!L) return;
   const online = L.link === 'online';
   $('taskform').hidden = !L.control;
@@ -1627,6 +1640,7 @@ function renderBot() {
   $('holdbtn').textContent = held ? 'Release' : 'Hold';
   renderTasks();
   renderScheds();
+  renderSensors();
 }
 
 function renderTasks() {
@@ -2251,6 +2265,137 @@ $('schedremove').onclick = () => {
   L.dropping.add(c.id);
   history.back();
 };
+
+// Sensors (PORTAL.md, "Protocol v3: the bot", "Sensors"): cheap checks
+// the bot writes and registers itself, which start a task when something
+// is off. The human only watches them and switches, runs or removes them,
+// so there is no form. Only a bot whose hello said "sensors":1 has them.
+
+const sensing = (L) => !!L && L.bot && L.sensing;
+
+function gotSensors(L, msg) {
+  L.sensors = sensing(L) && Array.isArray(msg.sensors) ? msg.sensors.filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && c.id) : [];
+  L.unsensing.clear();
+  L.probing = null;
+  if (L.sensorOpen && !L.sensors.some((c) => c.id === L.sensorOpen)) L.sensorOpen = null;
+}
+
+// "Every 5 min", "Every hour", "Every 3 h": how often it looks.
+function everyWords(min) {
+  const n = Number(min);
+  if (!Number.isInteger(n) || n < 1) return '';
+  if (n === 60) return 'Every hour';
+  if (n % 60 === 0) return `Every ${n / 60} h`;
+  return `Every ${n} min`;
+}
+
+// What its last run said, and when: { word, why, cls } for the row, the
+// reason kept apart since it is the bot's own words and may be long.
+function sensorLast(c, now = Date.now()) {
+  const at = Number(c.last) > 0 ? ` ${ago(Number(c.last) * 1000)} ago` : '';
+  const why = typeof c.last_reason === 'string' ? c.last_reason : '';
+  if (c.last_result === 'ok') return { word: `ok${at}`, why: '', cls: 'ok' };
+  if (c.last_result === 'error') return { word: `error${at}`, why, cls: 'error' };
+  if (c.last_result === 'fired') {
+    const fired = Number(c.fired_at) > 0 ? ` ${ago(Number(c.fired_at) * 1000)} ago` : at;
+    return { word: `fired${fired}`, why, cls: 'fired' };
+  }
+  return { word: 'not run yet', why: '', cls: '' };
+}
+
+function renderSensors() {
+  const L = botLink();
+  const box = $('sensors');
+  box.hidden = !sensing(L);
+  if (box.hidden) return;
+  const sec = el('section', 'group');
+  const head = el('div', 'ghead');
+  head.append(el('h2', null, 'Sensors'));
+  sec.append(head);
+  for (const c of L.sensors) sec.append(sensorRow(c, L));
+  if (!L.sensors.length) sec.append(el('div', 'dim none', 'No sensors'));
+  box.replaceChildren(sec);
+}
+
+function sensorRow(c, L) {
+  const on = c.on !== false;
+  const last = sensorLast(c);
+  const wrap = el('div', 'sensorwrap');
+  const row = el('div', 'sess sched sensor' + (on ? '' : ' off') + (L.unsensing.has(c.id) ? ' closing' : ''));
+  const what = el('div', 'what');
+  const line = el('div', 'line');
+  const every = everyWords(c.every);
+  line.append(...[every, every && ' · '].filter(Boolean), el('span', 'last ' + last.cls, last.word));
+  what.append(el('div', 'name', c.name || 'Sensor'), line);
+  if (last.why) what.append(el('div', 'why ' + last.cls, last.why));
+  const lamp = !on ? 'paused' : last.cls === 'fired' ? 'waiting' : last.cls === 'error' ? 'offline' : 'idle';
+  row.append(el('i', 'lamp ' + lamp), what);
+  if (madeByBot(c)) row.append(el('span', 'where by', 'bot'));
+  row.append(el('span', 'where', c.project ? baseName(c.project) : 'Me'));
+  wrap.append(row);
+  if (!L.control) return wrap;
+  const online = L.link === 'online';
+  row.setAttribute('role', 'button');
+  row.tabIndex = 0;
+  const sw = el('button', 'resume toggle' + (on ? ' on' : ''), on ? 'On' : 'Off');
+  sw.type = 'button';
+  sw.setAttribute('aria-pressed', String(on));
+  sw.disabled = !online;
+  sw.onclick = (ev) => {
+    ev.stopPropagation();
+    if (!L.control || L.link !== 'online') return;
+    haptic('send');
+    send({ t: 'bot_sensor', id: c.id, on: !on }, L);
+  };
+  row.append(sw);
+  row.onclick = () => {
+    L.sensorOpen = L.sensorOpen === c.id ? null : c.id;
+    renderSensors();
+  };
+  if (L.sensorOpen !== c.id) return wrap;
+  const tools = el('div', 'stools');
+  const run = el('button', 'resume srun', L.probing === c.id ? 'Running...' : 'Run now');
+  run.type = 'button';
+  run.disabled = !online || L.probing === c.id;
+  run.onclick = () => runSensor(c, L);
+  const remove = el('button', 'resume sremove', 'Remove');
+  remove.type = 'button';
+  remove.disabled = !online || L.unsensing.has(c.id);
+  remove.onclick = () => removeSensor(c, L);
+  tools.append(run, remove);
+  wrap.append(tools);
+  return wrap;
+}
+
+function runSensor(c, L) {
+  if (!L.control || L.link !== 'online' || L.probing === c.id) return;
+  haptic('send');
+  const id = (L.probing = c.id);
+  send({ t: 'bot_sensor_run', id }, L);
+  renderSensors();
+  setTimeout(() => {
+    if (L.probing !== id) return;
+    L.probing = null;
+    renderSensors();
+  }, 20000);
+}
+
+function removeSensor(c, L) {
+  if (!L.control || L.link !== 'online' || !confirm('Remove this sensor?')) return;
+  haptic('send');
+  send({ t: 'bot_sensor_remove', id: c.id }, L);
+  L.unsensing.add(c.id);
+  L.sensorOpen = null;
+  renderSensors();
+}
+
+function sensorRefused(L, msg) {
+  if (msg.id) L.unsensing.delete(msg.id);
+  else L.unsensing.clear();
+  if (!msg.id || L.probing === msg.id) L.probing = null;
+  renderSensors();
+  tell(L, msg.text || 'The bot did not take that.');
+}
 
 // Starting and resuming
 

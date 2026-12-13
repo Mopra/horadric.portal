@@ -758,3 +758,102 @@ test('a phone that may only watch sees the schedules and no controls', async () 
   await p.pc.quiet();
   assert.deepStrictEqual(p.pc.got().map((m) => m.t), ['hello']);
 });
+
+// Sensors go only to a bot that said "sensors":1, and only a controller
+// switches, runs or removes one.
+
+function sensor(over = {}) {
+  return {
+    id: 'n1',
+    name: 'exit1 errors',
+    every: 5,
+    cooldown: 120,
+    path: '/home/bot/me/sensors/errors.sh',
+    on: true,
+    last: now() - 120,
+    last_result: 'ok',
+    last_reason: '',
+    fired_at: 0,
+    by: 'bot:t1',
+    made: now() - 86400,
+    ...over,
+  };
+}
+const sensorRows = (p) => p.$('sensors').querySelectorAll('.sensor');
+
+test('a bot that did not say sensors shows none, whatever it lists', async () => {
+  const p = await bot({ schedules: 1 });
+  await p.pc.say(tasks([], { sensors: [sensor()] }));
+  assert.ok(!visible(p.$('sensors')));
+  assert.strictEqual(sensorRows(p).length, 0);
+});
+
+test('sensors list with their rhythm, last result, switch and who made them', async () => {
+  const p = await bot({ sensors: 1 });
+  assert.ok(visible(p.$('sensors')));
+  assert.strictEqual(p.$('sensors').textContent, 'SensorsNo sensors');
+  await p.pc.say(tasks([], {
+    sensors: [
+      sensor(),
+      sensor({ id: 'n2', name: 'signups', every: 60, project: '/srv/acme', last_result: 'fired', last_reason: 'No signup in 24 hours', fired_at: now() - 600, by: 'phone:Pixel' }),
+      sensor({ id: 'n3', name: 'ci', every: 180, on: false, last_result: 'error', last_reason: 'exit 2' }),
+      sensor({ id: 'n4', name: 'new', last: 0, last_result: null }),
+    ],
+  }));
+  const [a, b, c, d] = sensorRows(p);
+  assert.strictEqual(a.querySelector('.name').textContent, 'exit1 errors');
+  assert.strictEqual(a.querySelector('.line').textContent, 'Every 5 min · ok 2m ago');
+  assert.deepStrictEqual(texts(a, '.where'), ['bot', 'Me']);
+  assert.strictEqual(a.querySelector('.toggle').textContent, 'On');
+  assert.strictEqual(b.querySelector('.line').textContent, 'Every hour · fired 10m ago');
+  assert.strictEqual(b.querySelector('.why').textContent, 'No signup in 24 hours');
+  assert.deepStrictEqual(texts(b, '.where'), ['acme']);
+  assert.strictEqual(c.querySelector('.line').textContent, 'Every 3 h · error 2m ago');
+  assert.strictEqual(c.querySelector('.why').textContent, 'exit 2');
+  assert.strictEqual(c.querySelector('.toggle').textContent, 'Off');
+  assert.ok(c.classList.contains('off'));
+  assert.strictEqual(d.querySelector('.line').textContent, 'Every 5 min · not run yet');
+  // The switch sends only the turn, and the tap on it opens nothing.
+  c.querySelector('.toggle').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_sensor')), { t: 'bot_sensor', id: 'n3', on: true });
+  assert.strictEqual(p.$('sensors').querySelector('.stools'), null);
+});
+
+test('a sensor runs now and is removed after one question, and a refusal says why', async () => {
+  const p = await bot({ sensors: 1 });
+  await p.pc.say(tasks([], { sensors: [sensor()] }));
+  sensorRows(p)[0].click();
+  const tools = () => p.$('sensors').querySelector('.stools');
+  assert.ok(tools());
+  tools().querySelector('.srun').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_sensor_run')), { t: 'bot_sensor_run', id: 'n1' });
+  assert.ok(tools().querySelector('.srun').disabled);
+  assert.strictEqual(tools().querySelector('.srun').textContent, 'Running...');
+  await p.pc.say({ t: 'error', for: 'bot_sensor_run', id: 'n1', text: 'That sensor is running now.' });
+  assert.strictEqual(p.$('note').textContent, 'That sensor is running now.');
+  assert.ok(!tools().querySelector('.srun').disabled);
+
+  let asked = asks(p, false);
+  tools().querySelector('.sremove').click();
+  assert.deepStrictEqual(asked(), ['Remove this sensor?']);
+  await p.pc.quiet();
+  assert.strictEqual(p.pc.sent('bot_sensor_remove').length, 0);
+  asked = asks(p, true);
+  tools().querySelector('.sremove').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_sensor_remove')), { t: 'bot_sensor_remove', id: 'n1' });
+  assert.ok(sensorRows(p)[0].classList.contains('closing'));
+  await p.pc.say(tasks([], { sensors: [] }));
+  assert.strictEqual(sensorRows(p).length, 0);
+});
+
+test('a phone that may only watch sees the sensors and no controls', async () => {
+  const p = await bot({ sensors: 1, control: false });
+  await p.pc.say(tasks([], { sensors: [sensor({ last_result: 'fired', last_reason: '5xx at 4.1%' })] }));
+  assert.strictEqual(sensorRows(p).length, 1);
+  assert.match(sensorRows(p)[0].textContent, /5xx at 4\.1%/);
+  assert.strictEqual(sensorRows(p)[0].querySelector('.toggle'), null);
+  sensorRows(p)[0].click();
+  assert.strictEqual(p.$('sensors').querySelector('.stools'), null);
+  await p.pc.quiet();
+  assert.deepStrictEqual(p.pc.got().map((m) => m.t), ['hello']);
+});
