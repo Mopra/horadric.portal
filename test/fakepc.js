@@ -4,6 +4,8 @@
 // and makes projects, adds quests, takes photos, renames and stops
 // sessions, answers their last reply, echoes what the phone types into
 // the watched session's screen, and streams output into the working one.
+// It shows its screen as test/display.h264 on a loop; FAKE_DISPLAY=0
+// offers no screen, and FAKE_DISPLAY=off offers one but answers "off".
 // With FAKE_TOKEN (test/fakerelay.js takes "fake:user_fake") it dials
 // signed in and with asks=1, and lets a phone in that signs in (Pairing
 // v4): it prints the code and says yes after 4 seconds, or no with
@@ -244,6 +246,53 @@ const logs = [
 const questsTo = new Set();
 const questsMessage = () => ({ t: 'quests', list: logs });
 
+// The screen: test/display.h264 is 4 seconds of a test pattern, 960x540
+// at 15 frames a second, a keyframe every 30 (made with ffmpeg's
+// libx264, constrained baseline, level 3.1, an access unit delimiter
+// before each frame). It is cut into access units at those delimiters.
+const DISPLAY = process.env.FAKE_DISPLAY || '1';
+const units = (() => {
+  const b = require('fs').readFileSync(require('path').join(__dirname, 'display.h264'));
+  const starts = [];
+  for (let i = 0; i + 3 < b.length; i++) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1 && (b[i + 3] & 31) === 9) starts.push(i > 0 && b[i - 1] === 0 ? i - 1 : i);
+  }
+  return starts.map((at, n) => {
+    const unit = b.subarray(at, starts[n + 1] ?? b.length);
+    let key = false;
+    for (let i = 0; i + 3 < unit.length; i++) if (unit[i] === 0 && unit[i + 1] === 0 && unit[i + 2] === 1 && (unit[i + 3] & 31) === 5) key = true;
+    return { key, b64: unit.toString('base64url') };
+  });
+})();
+const showing = new Map(); // ch -> { timer, at, seq }
+function displayStop(ch) {
+  const d = showing.get(ch);
+  if (d) clearInterval(d.timer);
+  showing.delete(ch);
+}
+function displayWatch(ch, msg, reply) {
+  displayStop(ch);
+  if (DISPLAY === 'off') return reply({ t: 'display', state: 'off', why: 'Showing the screen is turned off on this PC.' });
+  console.log(`display ${ch}: ${msg.w}x${msg.h} asked, sending 960x540`);
+  reply({ t: 'display', state: 'on', w: 960, h: 540, codec: 'avc1.42E01F' });
+  // It starts a few frames into a run of deltas, as a real PC joining a
+  // stream mid way would, so the page has to ask for a keyframe.
+  const d = { at: 3, seq: 0, timer: null };
+  d.timer = setInterval(() => {
+    const u = units[d.at];
+    d.at = (d.at + 1) % units.length;
+    reply({ t: 'display_frame', seq: ++d.seq, key: u.key, ts: d.seq * 66667, b64: u.b64 });
+  }, 1000 / 15);
+  showing.set(ch, d);
+}
+function displayKey(ch) {
+  const d = showing.get(ch);
+  if (!d) return;
+  // The next keyframe of the loop, as a real encoder makes one at once.
+  while (!units[d.at].key) d.at = (d.at + 1) % units.length;
+  console.log(`display ${ch}: keyframe asked for`);
+}
+
 let ws;
 function start() {
   const headers = { 'X-Horadric-Secret': secret };
@@ -261,6 +310,7 @@ function start() {
         signins.delete(m.close);
         watching.delete(m.close);
         questsTo.delete(m.close);
+        displayStop(m.close);
       }
       return;
     }
@@ -272,10 +322,10 @@ function start() {
     } catch {
       return console.log('dropped a frame that did not decrypt');
     }
-    console.log('ch', f.ch, msg);
+    if (!String(msg.t).startsWith('display')) console.log('ch', f.ch, msg);
     const reply = (obj) => ws.send(R.frame(f.ch, seal(obj, chKey.get(f.ch))));
     if (msg.t === 'hello') {
-      reply({ t: 'hello', v: 1, pc: name, vapid: vapidRaw });
+      reply({ t: 'hello', v: 1, pc: name, vapid: vapidRaw, ...(DISPLAY !== '0' && { display: true }) });
       reply({ t: 'sessions', list: sessions });
       reply({ t: 'projects', list: projects });
     } else if (msg.t === 'watch') {
@@ -349,6 +399,12 @@ function start() {
       console.log('push subscription', msg.sub.endpoint.slice(0, 60));
     } else if (msg.t === 'unpush') {
       subs.delete(msg.endpoint);
+    } else if (msg.t === 'display_watch') {
+      displayWatch(f.ch, msg, reply);
+    } else if (msg.t === 'display_unwatch') {
+      displayStop(f.ch);
+    } else if (msg.t === 'display_key') {
+      displayKey(f.ch);
     } else if (msg.t === 'unwatch') {
       watching.delete(f.ch);
     } else if (msg.t === 'input') {
@@ -370,6 +426,7 @@ function start() {
   });
   ws.on('close', () => {
     console.log('closed, retrying');
+    for (const ch of [...showing.keys()]) displayStop(ch);
     setTimeout(start, 1000);
   });
   ws.on('error', (e) => console.log('error', e.message));
