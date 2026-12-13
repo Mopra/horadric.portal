@@ -228,6 +228,10 @@ code { font-family: var(--hd-mono); color: var(--hd-code); }
 
 #session { display: flex; flex-direction: column; overflow: hidden; }
 #screenbox { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+/* The Folio takes #screenbox's place, so it must take the spare height
+   too. Without it the height went under the composer, which floated. */
+#folio { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#folio > .fo { flex: 1; min-height: 0; height: auto; }
 #screenwrap {
   position: relative;
   flex: 1;
