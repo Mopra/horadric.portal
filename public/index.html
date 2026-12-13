@@ -84,6 +84,7 @@
   </section>
   <div id="inbox" hidden></div>
   <div id="tasks" hidden></div>
+  <div id="scheds" hidden></div>
   <div id="groups"></div>
   <div id="empty" class="dim center" hidden>No sessions on this PC.</div>
   <footer class="foot">
@@ -162,6 +163,37 @@
     <button type="button" id="taskclose" hidden>Close</button>
     <button type="submit">Send</button>
   </form>
+</main>
+
+<main id="sched" class="view" hidden>
+  <div id="snote" class="note" hidden></div>
+  <p id="schedgone" class="dim center" hidden>The bot does not list this schedule.</p>
+  <form id="schedform" class="create schedform">
+    <input id="schedname" placeholder="Name" autocomplete="off" autocapitalize="sentences" maxlength="100">
+    <textarea id="schedprompt" rows="3" placeholder="Task" autocomplete="off" autocapitalize="sentences" maxlength="16000"></textarea>
+    <select id="schedproject" aria-label="Project"></select>
+    <select id="schedevery" aria-label="Rhythm">
+      <option value="day">Every day</option>
+      <option value="weekdays">Weekdays</option>
+      <option value="week">Every week</option>
+      <option value="hours">Every few hours</option>
+    </select>
+    <select id="schedday" aria-label="Day" hidden>
+      <option value="mon">Monday</option>
+      <option value="tue">Tuesday</option>
+      <option value="wed">Wednesday</option>
+      <option value="thu">Thursday</option>
+      <option value="fri">Friday</option>
+      <option value="sat">Saturday</option>
+      <option value="sun">Sunday</option>
+    </select>
+    <input id="schedat" type="time" aria-label="Time">
+    <input id="schedhours" type="number" min="1" max="24" step="1" inputmode="numeric" aria-label="Hours" hidden>
+    <button type="submit" class="pill">Save</button>
+    <p id="schedhint" class="dim bad"></p>
+  </form>
+  <div id="schedtools" class="tools" hidden><button id="schedrun" type="button" class="pill">Run now</button><button id="schedremove" type="button" class="pill danger">Remove</button></div>
+  <div id="schedlast" class="group"></div>
 </main>
 
 <main id="diff" class="view" hidden>

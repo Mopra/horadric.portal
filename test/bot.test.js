@@ -548,3 +548,213 @@ test('a project the bot cannot reach says why, as the bot put it', async () => {
   await p.pc.say(tasks([], { projects: [{ name: 'secret', url: 'https://github.com/globex/secret.git', project: '/home/bot/work/secret', mirror: 'failed', why }] }));
   assert.deepStrictEqual(texts(p.$('taskproject'), 'option'), ['Me', 'acme', 'secret · failed']);
 });
+
+// Schedules go only to a bot that said "schedules":1.
+
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
+function sched(over = {}) {
+  return {
+    id: 'c1',
+    name: 'Morning news',
+    when: { every: 'weekdays', at: '07:30' },
+    tz: TZ,
+    prompt: 'Read the news and tell me what matters',
+    project: '',
+    on: true,
+    next: now() + 3600,
+    last: 0,
+    last_intent: '',
+    by: 'phone:Pixel',
+    ...over,
+  };
+}
+const schedRows = (p) => p.$('scheds').querySelectorAll('.sched');
+const addSched = (p) => p.$('scheds').querySelector('button.plus');
+const saveButton = (p) => p.$('schedform').querySelector('button[type=submit]');
+
+test('a rhythm reads in plain words', async () => {
+  const p = await bot({ schedules: 1 });
+  const words = (when, tz = TZ) => p.run(`rhythmWords(${JSON.stringify(when)}, ${JSON.stringify(tz)})`);
+  assert.strictEqual(words({ every: 'day', at: '06:00' }), 'Every day at 06:00');
+  assert.strictEqual(words({ every: 'weekdays', at: '07:30' }), 'Weekdays at 07:30');
+  assert.strictEqual(words({ every: 'week', day: 'mon', at: '09:15' }), 'Mondays at 09:15');
+  assert.strictEqual(words({ every: 'week', day: 'sun', at: '21:00' }), 'Sundays at 21:00');
+  assert.strictEqual(words({ every: 'hours', hours: 4 }), 'Every 4 hours');
+  assert.strictEqual(words({ every: 'hours', hours: 1 }), 'Every hour');
+  // A time kept in another zone says which.
+  const other = TZ === 'Asia/Tokyo' ? 'Europe/Oslo' : 'Asia/Tokyo';
+  assert.strictEqual(words({ every: 'day', at: '06:00' }, other), `Every day at 06:00 (${other})`);
+  for (const when of [{}, { every: 'day' }, { every: 'day', at: '25:00' }, { every: 'week', day: 'xyz', at: '07:00' }, { every: 'hours' }, { every: 'month', at: '07:00' }]) {
+    assert.strictEqual(words(when), '', JSON.stringify(when));
+  }
+  const next = (d) => p.run(`nextWords(${Math.floor(d.getTime() / 1000)})`);
+  const today = new Date();
+  today.setHours(23, 59, 0, 0);
+  assert.strictEqual(next(today), 'today 23:59');
+  const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1, 7, 5);
+  assert.strictEqual(next(tomorrow), 'tomorrow 07:05');
+  const later = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 3, 18, 0);
+  assert.strictEqual(next(later), `${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][later.getDay()]} 18:00`);
+});
+
+test('a bot that did not say schedules shows none, whatever it lists', async () => {
+  const p = await bot({ cowork: 1 });
+  await p.pc.say(tasks([], { schedules: [sched()] }));
+  assert.ok(!visible(p.$('scheds')));
+  assert.strictEqual(schedRows(p).length, 0);
+});
+
+test('schedules list with their rhythm, next run, switch and who made them', async () => {
+  const p = await bot({ schedules: 1 });
+  assert.ok(visible(p.$('scheds')));
+  assert.strictEqual(p.$('scheds').textContent, 'Schedules+No schedules');
+  await p.pc.say(tasks([], { schedules: [sched(), sched({ id: 'c2', name: 'Check the build', when: { every: 'hours', hours: 4 }, project: '/srv/acme', on: false, by: 'bot:i9' })] }));
+  const [a, b] = schedRows(p);
+  assert.strictEqual(a.querySelector('.name').textContent, 'Morning news');
+  assert.match(a.querySelector('.line').textContent, /^Weekdays at 07:30 · next (today|tomorrow) \d\d:\d\d$/);
+  assert.deepStrictEqual(texts(a, '.where'), ['Me']);
+  assert.strictEqual(a.querySelector('.toggle').textContent, 'On');
+  // One that is off has no next run, and the bot's own is marked.
+  assert.strictEqual(b.querySelector('.line').textContent, 'Every 4 hours');
+  assert.deepStrictEqual(texts(b, '.where'), ['bot', 'acme']);
+  assert.strictEqual(b.querySelector('.toggle').textContent, 'Off');
+  // The switch sends the whole schedule back, turned.
+  b.querySelector('.toggle').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_schedule')), {
+    t: 'bot_schedule', id: 'c2', name: 'Check the build', when: { every: 'hours', hours: 4 }, prompt: 'Read the news and tell me what matters', on: true, tz: TZ, project: '/srv/acme',
+  });
+  // The tap on the switch does not open it.
+  assert.ok(visible(p.$('list')));
+});
+
+test('a schedule is added with the phone\'s time zone, and the form closes once the bot lists it', async () => {
+  const p = await bot({ schedules: 1 });
+  addSched(p).click();
+  assert.ok(visible(p.$('sched')));
+  assert.strictEqual(p.$('title').textContent, 'New schedule');
+  assert.ok(!visible(p.$('schedtools')));
+  assert.deepStrictEqual(texts(p.$('schedproject'), 'option'), ['Me', 'acme']);
+  // Nothing leaves without a name and words.
+  saveButton(p).click();
+  assert.match(p.$('schedhint').textContent, /name/);
+  p.$('schedname').value = 'Weekly review';
+  p.$('schedprompt').value = '  Sum up the week\nand what is open  ';
+  p.$('schedproject').value = '/srv/acme';
+  p.$('schedevery').value = 'week';
+  p.$('schedevery').dispatchEvent({ type: 'change' });
+  assert.ok(visible(p.$('schedday')));
+  assert.ok(visible(p.$('schedat')));
+  p.$('schedday').value = 'fri';
+  p.$('schedat').value = '16:45';
+  saveButton(p).click();
+  const sent = pick(await p.pc.next('bot_schedule'));
+  assert.deepStrictEqual(sent, {
+    t: 'bot_schedule', name: 'Weekly review', when: { every: 'week', day: 'fri', at: '16:45' }, prompt: 'Sum up the week\nand what is open', on: true, tz: TZ, project: '/srv/acme',
+  });
+  assert.ok(TZ && typeof TZ === 'string');
+  assert.ok(saveButton(p).disabled);
+  assert.strictEqual(saveButton(p).textContent, 'Saving...');
+  await p.pc.say(tasks([], { schedules: [sched({ id: 'c3', name: 'Weekly review' })] }));
+  assert.ok(visible(p.$('list')));
+  assert.strictEqual(schedRows(p).length, 1);
+
+  // Every few hours sends hours, not a time.
+  addSched(p).click();
+  p.$('schedname').value = 'Mail';
+  p.$('schedprompt').value = 'Sort the mail';
+  p.$('schedevery').value = 'hours';
+  p.$('schedevery').dispatchEvent({ type: 'change' });
+  assert.ok(!visible(p.$('schedat')));
+  p.$('schedhours').value = '30';
+  saveButton(p).click();
+  assert.match(p.$('schedhint').textContent, /1 to 24/);
+  p.$('schedhours').value = '3';
+  saveButton(p).click();
+  const hours = pick(await p.pc.next('bot_schedule', 2));
+  assert.deepStrictEqual(hours.when, { every: 'hours', hours: 3 });
+  assert.ok(!('project' in hours));
+});
+
+test('a schedule is edited in place, run now, and removed after one question', async () => {
+  const p = await bot({ schedules: 1 });
+  await p.pc.say(tasks([entry({ intent: 'r1', state: 'done', turn: 1, reply: 'Nothing new.', title: 'Morning news' })], { schedules: [sched({ last: now() - 7200, last_intent: 'r1', on: false })] }));
+  schedRows(p)[0].click();
+  assert.ok(visible(p.$('sched')));
+  assert.strictEqual(p.$('title').textContent, 'Morning news');
+  assert.strictEqual(p.$('schedname').value, 'Morning news');
+  assert.strictEqual(p.$('schedevery').value, 'weekdays');
+  assert.strictEqual(p.$('schedat').value, '07:30');
+  assert.ok(visible(p.$('schedtools')));
+  // An update from the bot leaves what is typed alone.
+  p.$('schedat').value = '06:45';
+  await p.pc.say(tasks([entry({ intent: 'r1', state: 'done', turn: 1, reply: 'Nothing new.', title: 'Morning news' })], { schedules: [sched({ last: now() - 7200, last_intent: 'r1', on: false })] }));
+  assert.strictEqual(p.$('schedat').value, '06:45');
+  saveButton(p).click();
+  const edit = pick(await p.pc.next('bot_schedule'));
+  assert.deepStrictEqual(edit, {
+    t: 'bot_schedule', id: 'c1', name: 'Morning news', when: { every: 'weekdays', at: '06:45' }, prompt: 'Read the news and tell me what matters', on: false, tz: TZ,
+  });
+  await p.pc.say(tasks([entry({ intent: 'r1', state: 'done', turn: 1, reply: 'Nothing new.', title: 'Morning news' })], { schedules: [sched({ last: now() - 7200, last_intent: 'r1' })] }));
+  assert.ok(visible(p.$('list')));
+
+  schedRows(p)[0].click();
+  p.$('schedrun').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_schedule_run')), { t: 'bot_schedule_run', id: 'c1' });
+  assert.ok(p.$('schedrun').disabled);
+
+  // Its last run opens as any task.
+  assert.match(p.$('schedlast').textContent, /Last run/);
+  p.$('schedlast').querySelector('.task').click();
+  assert.ok(visible(p.$('task')));
+  assert.match(p.$('taskbody').textContent, /Nothing new\./);
+  p.run('history.back()');
+  assert.ok(visible(p.$('list')));
+
+  schedRows(p)[0].click();
+  let asked = asks(p, false);
+  p.$('schedremove').click();
+  assert.deepStrictEqual(asked(), ['Remove this schedule?']);
+  await p.pc.quiet();
+  assert.strictEqual(p.pc.sent('bot_schedule_remove').length, 0);
+  asked = asks(p, true);
+  p.$('schedremove').click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_schedule_remove')), { t: 'bot_schedule_remove', id: 'c1' });
+  assert.ok(visible(p.$('list')));
+  assert.ok(schedRows(p)[0].classList.contains('closing'));
+  // One the bot refused shows as it was, with why.
+  await p.pc.say({ t: 'error', for: 'bot_schedule', id: 'c1', text: 'No schedule has that id.' });
+  assert.strictEqual(p.$('note').textContent, 'No schedule has that id.');
+  assert.ok(!schedRows(p)[0].classList.contains('closing'));
+});
+
+test('a refused save keeps the form and says why', async () => {
+  const p = await bot({ schedules: 1 });
+  addSched(p).click();
+  p.$('schedname').value = 'Too often';
+  p.$('schedprompt').value = 'Ping';
+  saveButton(p).click();
+  await p.pc.next('bot_schedule');
+  await p.pc.say({ t: 'error', for: 'bot_schedule', text: 'The bot keeps at most 20 schedules.' });
+  assert.ok(visible(p.$('sched')));
+  assert.strictEqual(p.$('snote').textContent, 'The bot keeps at most 20 schedules.');
+  assert.strictEqual(p.$('schedname').value, 'Too often');
+  assert.ok(!saveButton(p).disabled);
+});
+
+test('a phone that may only watch sees the schedules and no controls', async () => {
+  const p = await bot({ schedules: 1, control: false });
+  await p.pc.say(tasks([], { schedules: [sched()] }));
+  assert.strictEqual(schedRows(p).length, 1);
+  assert.match(schedRows(p)[0].textContent, /Weekdays at 07:30/);
+  assert.strictEqual(addSched(p), null);
+  assert.strictEqual(schedRows(p)[0].querySelector('.toggle'), null);
+  schedRows(p)[0].click();
+  assert.ok(visible(p.$('list')));
+  p.run("openSched('c1', state.links[0])");
+  assert.ok(visible(p.$('list')));
+  p.$('schedform').requestSubmit();
+  p.$('schedrun').click();
+  p.$('schedremove').click();
+  await p.pc.quiet();
+  assert.deepStrictEqual(p.pc.got().map((m) => m.t), ['hello']);
+});

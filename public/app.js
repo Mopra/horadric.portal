@@ -213,6 +213,9 @@ function newLink(pc) {
     cowork: false, // the hello said "cowork":1 too: it takes bot_project and task_close
     closing: new Set(), // intents of tasks a close went out for, dimmed until the next tasks
     repos: [], // the projects registered with the bot, as its last tasks message listed them
+    schedules: false, // the hello said "schedules":1 too: it keeps recurring tasks
+    scheds: [], // the bot's schedules as its last tasks message listed them
+    dropping: new Set(), // ids of schedules a remove went out for, dimmed until the next tasks
     projecting: null, // { name, url, at, stuck }: a project sent and not yet answered
   };
 }
@@ -250,6 +253,10 @@ const state = {
   told: new Map(), // brother id -> live | asleep | away, as the last brothers list said
   task: null, // the intent of the task the task view shows
   tlink: null, // the link of that task
+  sched: null, // the id of the schedule the schedule view edits, '' for a new one
+  slink: null, // the link of that schedule
+  saving: null, // { at, stuck }: a schedule saved and not yet answered
+  running: null, // the id of a schedule a run now went out for
   full: null, // { key, id, text }: its whole reply, asked for when the entry's is cut
   saying: null, // { intent, text, at }: a follow up sent and not yet answered
 };
@@ -383,6 +390,7 @@ function drop(L) {
     show('list');
   }
   if (state.tlink === L) closeTask();
+  if (state.slink === L) closeSched();
 }
 
 // The links follow the paired PCs: a new PC gets one, a forgotten one
@@ -683,9 +691,11 @@ function onMessage(L, msg) {
       L.control = msg.control !== false;
       L.bot = msg.bot === 1;
       L.cowork = L.bot && msg.cowork === 1;
+      L.schedules = L.bot && msg.schedules === 1;
       L.tasksListed = false;
       L.projecting = null;
       if (!L.bot) Object.assign(L, { tasks: [], hold: false, usage: false, tasking: null, repos: [] });
+      if (!L.schedules) L.scheds = [];
       if (watched && state.watching) {
         // The PC streams a Folio from scratch on every watch.
         if (state.fview && typeof state.fview.reset === 'function') state.fview.reset();
@@ -712,6 +722,7 @@ function onMessage(L, msg) {
       // same intent, so the bot starts it once.
       postTask(L);
       if (state.tlink === L) renderTask();
+      if (state.slink === L) renderSched();
       if (here() === L && state.view === 'projects') askFolders();
       if (here() === L && state.view === 'quests') askQuests();
       break;
@@ -847,6 +858,10 @@ function onMessage(L, msg) {
         tell(L, msg.text || 'The bot did not close the task.');
         break;
       }
+      if (typeof msg.for === 'string' && msg.for.startsWith('bot_schedule')) {
+        schedRefused(L, msg);
+        break;
+      }
       if (msg.for === 'bot_project') {
         // A copy that failed comes long after the press, and says so as well.
         if (L.projecting && (!msg.name || msg.name === L.projecting.name)) L.projecting = null;
@@ -971,6 +986,9 @@ function renderTitle() {
   } else if (state.view === 'task') {
     const t = shownTask();
     $('title').textContent = t ? taskTitle(t) : 'Task';
+  } else if (state.view === 'sched') {
+    const c = shownSched();
+    $('title').textContent = state.sched ? (c && c.name) || 'Schedule' : 'New schedule';
   } else if (state.view === 'asking') {
     $('title').textContent = 'Horadric';
   } else {
@@ -1416,6 +1434,7 @@ function gotTasks(L, msg) {
     if (!t || !taskHears(t)) saidTaken();
   }
   pruneTurns(L);
+  gotScheds(L, msg);
   renderBot();
   if (state.tlink === L) {
     renderTask();
@@ -1454,17 +1473,9 @@ function pruneTurns(L) {
   saveTurns(L);
 }
 
-// The buttons and the field are kept and only changed, so what is typed
-// survives every update from the bot.
-function renderBot() {
-  const L = botLink();
-  $('bot').hidden = !L;
-  $('tasks').hidden = !L;
-  if (!L) return;
-  const online = L.link === 'online';
-  $('taskform').hidden = !L.control;
-  const sel = $('taskproject');
-  const keep = sel.value;
+// The projects a task or a schedule may run in, "Me" first, kept on the
+// one picked while it is still there.
+function fillProjects(sel, L, keep = sel.value) {
   const projects = L.projects.filter((p) => p && p.path).map((p) => ({ path: p.path, name: p.name || baseName(p.path) }));
   // A project registered with the bot, with its copy's state until it is ready.
   for (const r of L.repos) {
@@ -1485,6 +1496,19 @@ function renderBot() {
     }),
   );
   sel.value = projects.some((p) => p.path === keep) ? keep : '';
+}
+
+// The buttons and the field are kept and only changed, so what is typed
+// survives every update from the bot.
+function renderBot() {
+  const L = botLink();
+  $('bot').hidden = !L;
+  $('tasks').hidden = !L;
+  $('scheds').hidden = !L || !L.schedules;
+  if (!L) return;
+  const online = L.link === 'online';
+  $('taskform').hidden = !L.control;
+  fillProjects($('taskproject'), L);
   const sending = !!L.tasking && !L.tasking.stuck;
   const b = $('taskform').querySelector('button[type=submit]');
   b.disabled = !online || sending;
@@ -1504,6 +1528,7 @@ function renderBot() {
   $('holdbtn').disabled = !online;
   $('holdbtn').textContent = held ? 'Release' : 'Hold';
   renderTasks();
+  renderScheds();
 }
 
 function renderTasks() {
@@ -1568,7 +1593,8 @@ function shownTask() {
 }
 
 function openTask(intent, L, replace) {
-  const again = replace || state.view === 'task';
+  // A task opened from its schedule takes the schedule's place in history.
+  const again = replace || state.view === 'task' || state.view === 'sched';
   if (state.task !== intent || state.tlink !== L) {
     state.full = null;
     state.saying = null;
@@ -1842,11 +1868,297 @@ $('repoform').onsubmit = (ev) => {
   }, 20000);
 };
 
+// Schedules (PORTAL.md, "Protocol v3: the bot"): tasks the bot gives
+// itself on a rhythm. Only a bot whose hello said "schedules":1 has them;
+// changing one goes only from a phone that may act, and the answer is
+// the next tasks message.
+
+const DAYS = { mon: 'Monday', tue: 'Tuesday', wed: 'Wednesday', thu: 'Thursday', fri: 'Friday', sat: 'Saturday', sun: 'Sunday' };
+const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const phoneTz = () => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  } catch {
+    return '';
+  }
+};
+const scheduling = (L) => !!L && L.bot && L.schedules;
+
+// "Weekdays at 07:30", "Every 4 hours": a rhythm in plain words. A time
+// kept in another zone than the phone's names that zone.
+function rhythmWords(when, tz) {
+  if (!when || typeof when !== 'object') return '';
+  const at = HHMM.test(when.at) ? when.at : '';
+  const zone = at && tz && tz !== phoneTz() ? ` (${tz})` : '';
+  if (when.every === 'hours') {
+    const n = Number(when.hours);
+    return n === 1 ? 'Every hour' : Number.isInteger(n) && n > 1 ? `Every ${n} hours` : '';
+  }
+  if (!at) return '';
+  if (when.every === 'day') return `Every day at ${at}${zone}`;
+  if (when.every === 'weekdays') return `Weekdays at ${at}${zone}`;
+  if (when.every === 'week' && DAYS[when.day]) return `${DAYS[when.day]}s at ${at}${zone}`;
+  return '';
+}
+
+// When it runs next, in the phone's own time: "today 07:30", "tomorrow
+// 07:30", "Mon 07:30", or the date once it is a week away.
+function nextWords(sec, now = Date.now()) {
+  if (!Number.isFinite(sec) || sec <= 0) return '';
+  const d = new Date(sec * 1000);
+  const hm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(d) - day(new Date(now))) / 86400000);
+  if (days <= 0) return `today ${hm}`;
+  if (days === 1) return `tomorrow ${hm}`;
+  if (days < 7) return `${SHORT[d.getDay()]} ${hm}`;
+  return `${d.getDate()} ${d.toLocaleString('en', { month: 'short' })} ${hm}`;
+}
+
+const madeByBot = (c) => typeof c.by === 'string' && c.by.startsWith('bot:');
+
+function gotScheds(L, msg) {
+  L.scheds = scheduling(L) && Array.isArray(msg.schedules) ? msg.schedules.filter((c) => c && typeof c === 'object' && typeof c.id === 'string' && c.id) : [];
+  L.dropping.clear();
+  if (state.slink !== L) return;
+  if (state.running) state.running = null;
+  // Saved: the bot lists what it kept, and the form has done its job.
+  if (state.saving) {
+    state.saving = null;
+    if (state.view === 'sched') return history.back();
+  }
+  renderSched();
+  renderTitle();
+}
+
+function renderScheds() {
+  const L = botLink();
+  const box = $('scheds');
+  box.hidden = !scheduling(L);
+  if (box.hidden) return;
+  const sec = el('section', 'group');
+  const head = el('div', 'ghead');
+  head.append(el('h2', null, 'Schedules'));
+  if (L.control) {
+    const add = el('button', 'plus', '+');
+    add.type = 'button';
+    add.setAttribute('aria-label', 'Add a schedule');
+    add.onclick = () => openSched('', L);
+    head.append(add);
+  }
+  sec.append(head);
+  for (const c of L.scheds) sec.append(schedRow(c, L));
+  if (!L.scheds.length) sec.append(el('div', 'dim none', 'No schedules'));
+  box.replaceChildren(sec);
+}
+
+function schedRow(c, L) {
+  const on = c.on !== false;
+  const row = el('div', 'sess sched' + (on ? '' : ' off') + (L.dropping.has(c.id) ? ' closing' : ''));
+  const what = el('div', 'what');
+  const next = on ? nextWords(Number(c.next)) : '';
+  const line = [rhythmWords(c.when, c.tz), next && `next ${next}`].filter(Boolean).join(' · ');
+  what.append(el('div', 'name', c.name || 'Schedule'), el('div', 'line', line));
+  row.append(el('i', 'lamp ' + (on ? 'idle' : 'paused')), what);
+  if (madeByBot(c)) row.append(el('span', 'where by', 'bot'));
+  row.append(el('span', 'where', c.project ? baseName(c.project) : 'Me'));
+  if (!L.control) return row;
+  row.setAttribute('role', 'button');
+  row.tabIndex = 0;
+  const sw = el('button', 'resume toggle' + (on ? ' on' : ''), on ? 'On' : 'Off');
+  sw.type = 'button';
+  sw.setAttribute('aria-pressed', String(on));
+  sw.disabled = L.link !== 'online';
+  sw.onclick = (ev) => {
+    ev.stopPropagation();
+    if (!L.control || L.link !== 'online') return;
+    haptic('send');
+    send(schedMsg(c, { on: !on, tz: c.tz || phoneTz() }), L);
+  };
+  row.append(sw);
+  row.onclick = () => openSched(c.id, L);
+  return row;
+}
+
+// The whole of a schedule, as a replace must carry it, with some fields
+// changed.
+function schedMsg(c, over = {}) {
+  const msg = { t: 'bot_schedule', name: c.name, when: c.when, prompt: c.prompt, on: c.on !== false };
+  if (c.id) msg.id = c.id;
+  if (c.tz) msg.tz = c.tz;
+  if (c.project) msg.project = c.project;
+  Object.assign(msg, over);
+  if (!msg.project) delete msg.project;
+  if (!msg.tz) delete msg.tz;
+  return msg;
+}
+
+function shownSched() {
+  const L = state.slink;
+  return (L && state.sched && L.scheds.find((c) => c.id === state.sched)) || null;
+}
+
+// The form is filled once, when the view opens, so an update from the bot
+// never takes what the human is typing.
+function openSched(id, L) {
+  if (!L || !L.control) return;
+  state.sched = id;
+  state.slink = L;
+  state.saving = null;
+  state.running = null;
+  const c = shownSched();
+  const when = (c && c.when) || {};
+  $('schedname').value = (c && c.name) || '';
+  $('schedprompt').value = (c && c.prompt) || '';
+  fillProjects($('schedproject'), L, '');
+  const project = (c && c.project) || '';
+  if (project && !Array.from($('schedproject').querySelectorAll('option')).some((o) => o.value === project)) {
+    const o = document.createElement('option');
+    o.value = project;
+    o.textContent = baseName(project);
+    $('schedproject').append(o);
+  }
+  $('schedproject').value = project;
+  $('schedevery').value = ['day', 'weekdays', 'week', 'hours'].includes(when.every) ? when.every : 'day';
+  $('schedday').value = DAYS[when.day] ? when.day : 'mon';
+  $('schedat').value = HHMM.test(when.at) ? when.at : '08:00';
+  $('schedhours').value = String(Number.isInteger(when.hours) ? when.hours : 4);
+  $('schedhint').textContent = '';
+  $('snote').hidden = true;
+  show('sched');
+  renderTitle();
+  renderSched();
+  history.pushState({ sched: id }, '');
+}
+
+function closeSched() {
+  state.sched = null;
+  state.slink = null;
+  state.saving = null;
+  state.running = null;
+  if (state.view !== 'sched') return;
+  show('list');
+  renderTitle();
+  renderList();
+}
+
+function renderSched() {
+  if (state.view !== 'sched') return;
+  const L = state.slink;
+  const c = shownSched();
+  const every = $('schedevery').value;
+  $('schedday').hidden = every !== 'week';
+  $('schedat').hidden = every === 'hours';
+  $('schedhours').hidden = every !== 'hours';
+  const online = !!L && L.link === 'online';
+  const save = $('schedform').querySelector('button[type=submit]');
+  const saving = !!state.saving && !state.saving.stuck;
+  save.disabled = !online || saving;
+  save.textContent = saving ? 'Saving...' : 'Save';
+  const gone = !!state.sched && !c && !!L && L.tasksListed;
+  $('schedgone').hidden = !gone;
+  $('schedtools').hidden = !c;
+  $('schedrun').disabled = !online || state.running === state.sched;
+  $('schedrun').textContent = state.running === state.sched ? 'Running...' : 'Run now';
+  $('schedremove').disabled = !online;
+  // Its last run, opened as any task while the bot still lists it.
+  const last = $('schedlast');
+  const t = c && typeof c.last_intent === 'string' && c.last_intent && L.tasks.find((x) => x.intent === c.last_intent);
+  if (t) last.replaceChildren(el('div', 'dim lastof', 'Last run'), taskRow(t, L));
+  else if (c && Number(c.last) > 0) last.replaceChildren(el('div', 'dim lastof', `Last run ${ago(Number(c.last) * 1000)} ago`));
+  else last.replaceChildren();
+}
+
+function schedRefused(L, msg) {
+  if (msg.id) L.dropping.delete(msg.id);
+  else L.dropping.clear();
+  if (state.slink === L) {
+    state.saving = null;
+    state.running = null;
+  }
+  renderScheds();
+  renderSched();
+  tell(L, msg.text || 'The bot did not take the schedule.');
+}
+
+// What the form says, as a bot_schedule, or a reason it cannot be one.
+function schedOfForm() {
+  const name = $('schedname').value.trim();
+  const prompt = $('schedprompt').value.trim();
+  if (!name) return 'Give it a name.';
+  if (!prompt) return 'Say what the bot should do.';
+  const every = $('schedevery').value;
+  let when;
+  if (every === 'hours') {
+    const hours = Number($('schedhours').value);
+    if (!Number.isInteger(hours) || hours < 1 || hours > 24) return 'Every 1 to 24 hours.';
+    when = { every, hours };
+  } else {
+    const at = $('schedat').value;
+    if (!HHMM.test(at)) return 'A time, as 07:30.';
+    when = every === 'week' ? { every, day: $('schedday').value, at } : { every, at };
+  }
+  const c = shownSched();
+  return schedMsg({ id: state.sched || '', name, when, prompt, project: $('schedproject').value, on: c ? c.on !== false : true }, { tz: phoneTz() });
+}
+
+$('schedevery').addEventListener('change', renderSched);
+$('schedprompt').addEventListener('input', () => {
+  const t = $('schedprompt');
+  t.style.height = '';
+  t.style.height = t.scrollHeight + 'px';
+});
+$('schedform').onsubmit = (ev) => {
+  ev.preventDefault();
+  const L = state.slink;
+  if (!L || !L.control || L.link !== 'online' || (state.saving && !state.saving.stuck)) return;
+  const msg = schedOfForm();
+  if (typeof msg === 'string') {
+    $('schedhint').textContent = msg;
+    return;
+  }
+  $('schedhint').textContent = '';
+  haptic('send');
+  const p = (state.saving = { at: Date.now(), stuck: false });
+  send(msg, L);
+  renderSched();
+  setTimeout(() => {
+    if (state.saving !== p) return;
+    p.stuck = true;
+    renderSched();
+    tell(L, 'The bot did not answer.');
+  }, 20000);
+};
+$('schedrun').onclick = () => {
+  const L = state.slink;
+  const c = shownSched();
+  if (!c || !L || !L.control || L.link !== 'online' || state.running) return;
+  haptic('send');
+  const id = (state.running = c.id);
+  send({ t: 'bot_schedule_run', id }, L);
+  renderSched();
+  setTimeout(() => {
+    if (state.running !== id) return;
+    state.running = null;
+    renderSched();
+  }, 20000);
+};
+$('schedremove').onclick = () => {
+  const L = state.slink;
+  const c = shownSched();
+  if (!c || !L || !L.control || L.link !== 'online' || !confirm('Remove this schedule?')) return;
+  haptic('send');
+  send({ t: 'bot_schedule_remove', id: c.id }, L);
+  L.dropping.add(c.id);
+  history.back();
+};
+
 // Starting and resuming
 
 // A note on whichever view is up, so an error is seen where it happened.
 function say(text) {
-  const note = { projects: $('pnote'), quests: $('qnote'), task: $('tnote') }[state.view] || $('note');
+  const note = { projects: $('pnote'), quests: $('qnote'), task: $('tnote'), sched: $('snote') }[state.view] || $('note');
   note.hidden = false;
   note.textContent = text;
 }
@@ -2854,7 +3166,7 @@ $('screenwrap').addEventListener('touchend', (ev) => {
 // slides the other way.
 // Asking has no back: it may be the first page after WorkOS's, and back
 // would go there. It has a Cancel of its own.
-const DEPTH = { unpaired: 0, asking: 0, list: 0, projects: 1, quests: 1, task: 1, session: 1, diff: 2 };
+const DEPTH = { unpaired: 0, asking: 0, list: 0, projects: 1, quests: 1, task: 1, sched: 1, session: 1, diff: 2 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 function show(view) {
@@ -2863,7 +3175,7 @@ function show(view) {
   const leaving = from !== view && !$(from).hidden ? $(from) : null;
   // Measured while it still shows, since hidden it has no size.
   const where = leaving && leaving.getBoundingClientRect();
-  for (const v of ['unpaired', 'asking', 'list', 'projects', 'quests', 'task', 'session', 'diff']) $(v).hidden = v !== view;
+  for (const v of ['unpaired', 'asking', 'list', 'projects', 'quests', 'task', 'sched', 'session', 'diff']) $(v).hidden = v !== view;
   $('back').hidden = DEPTH[view] === 0;
   renderTabs();
   renderStatus();
@@ -3424,6 +3736,7 @@ window.addEventListener('popstate', () => {
   if (state.view === 'diff') return closeDiff();
   if (state.watching) return unwatch();
   if (state.view === 'task') return closeTask();
+  if (state.view === 'sched') return closeSched();
   if (state.view === 'projects' || state.view === 'quests') {
     show('list');
     renderTitle();
