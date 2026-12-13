@@ -737,3 +737,10 @@ body.kb #send, body.kb #say { padding-bottom: 8px; }
 #schedtools .danger { color: var(--hd-error); }
 #schedlast { margin-top: 16px; }
 #schedlast .lastof { font-size: 13px; margin: 0 0 6px 4px; }
+
+/* The PC's screen: the canvas is placed and scaled by app.js, so the
+   browser's own panning and pinching must keep out of the box. */
+#display { position: relative; display: flex; flex-direction: column; overflow: hidden; background: var(--hd-screen); }
+#displaybox { position: relative; flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+#displaycanvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+#displaynote { position: absolute; left: 0; right: 0; top: 40%; margin: 0; pointer-events: none; text-shadow: 0 1px 3px var(--hd-well); }

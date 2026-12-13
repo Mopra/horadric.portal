@@ -67,7 +67,7 @@
 
 <main id="list" class="view" hidden>
   <div id="note" class="note" hidden></div>
-  <div id="listtools" class="tools"><button id="openquests" class="pill">Quests</button><button id="openproject" class="pill">Open project</button></div>
+  <div id="listtools" class="tools"><button id="opendisplay" class="pill" hidden>Screen</button><button id="openquests" class="pill">Quests</button><button id="openproject" class="pill">Open project</button></div>
   <section id="bot" hidden>
     <form id="taskform" class="create taskform">
       <textarea id="tasktext" rows="2" placeholder="Task" autocomplete="off" autocapitalize="sentences" maxlength="16000"></textarea>
@@ -194,6 +194,11 @@
   </form>
   <div id="schedtools" class="tools" hidden><button id="schedrun" type="button" class="pill">Run now</button><button id="schedremove" type="button" class="pill danger">Remove</button></div>
   <div id="schedlast" class="group"></div>
+</main>
+
+<main id="display" class="view" hidden>
+  <div id="displaybox"><canvas id="displaycanvas" hidden></canvas></div>
+  <p id="displaynote" class="dim center">Asking the PC for its screen</p>
 </main>
 
 <main id="diff" class="view" hidden>

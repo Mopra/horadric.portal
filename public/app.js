@@ -204,6 +204,7 @@ function newLink(pc) {
     unreached: false, // a brother whose relay is up but that never answered hello
     folio: 0, // the Folio block format the PC agreed to in hello, 0 for the screen
     control: true, // the PC's hello said this phone may act, not only watch
+    display: false, // the PC's hello said "display":true: it shows its screen
     bot: false, // the machine's hello said "bot":1: it takes tasks
     tasks: [], // the bot's tasks as its last tasks message listed them, oldest first
     tasksListed: false, // a tasks message came since the hello, so a task not in it is gone
@@ -290,6 +291,12 @@ function setLink(L, link) {
   renderList();
   if (state.view === 'quests' && here() === L) renderQuests();
   if (state.tlink === L) renderTask();
+  // The stream dies with the connection; the last picture stays under a
+  // word on why it stands still.
+  if (disp.L === L && link !== 'online') {
+    displayClose();
+    displayNote(link === 'pcoff' ? 'The PC is offline.' : 'Connecting');
+  }
 }
 
 function renderStatus() {
@@ -391,6 +398,7 @@ function drop(L) {
   }
   if (state.tlink === L) closeTask();
   if (state.slink === L) closeSched();
+  if (disp.L === L) show('list');
 }
 
 // The links follow the paired PCs: a new PC gets one, a forgotten one
@@ -689,6 +697,7 @@ function onMessage(L, msg) {
       L.brotherhood = msg.brotherhood === true && L.pc.v !== 3;
       L.folio = drawsFolios() && Number.isInteger(msg.folio) && msg.folio >= 1 ? Math.min(msg.folio, FOLIO) : 0;
       L.control = msg.control !== false;
+      L.display = msg.display === true;
       L.bot = msg.bot === 1;
       L.cowork = L.bot && msg.cowork === 1;
       L.schedules = L.bot && msg.schedules === 1;
@@ -725,6 +734,15 @@ function onMessage(L, msg) {
       if (state.slink === L) renderSched();
       if (here() === L && state.view === 'projects') askFolders();
       if (here() === L && state.view === 'quests') askQuests();
+      renderDisplayButton();
+      if (disp.L === L) {
+        // A new connection: the PC has forgotten the stream of the old one.
+        displayClose();
+        if (L.display) {
+          if (!$('displaynote').hidden) displayNote('Asking the PC for its screen');
+          displayWatch(true);
+        } else displayNote('This PC does not show its screen now.');
+      }
       break;
     case 'quests':
       L.quests = Array.isArray(msg.list) ? msg.list : [];
@@ -833,6 +851,12 @@ function onMessage(L, msg) {
       break;
     case 'attached':
       if (watched) attached(msg);
+      break;
+    case 'display':
+      displayState(L, msg);
+      break;
+    case 'display_frame':
+      displayFrame(L, msg);
       break;
     case 'error':
       if (typeof msg.for === 'string' && msg.for.startsWith('folio_')) {
@@ -983,6 +1007,8 @@ function renderTitle() {
     $('title').textContent = 'Open project';
   } else if (state.view === 'quests') {
     $('title').textContent = 'Quests';
+  } else if (state.view === 'display') {
+    $('title').textContent = many() && disp.L ? `${disp.L.pc.n}'s screen` : 'Screen';
   } else if (state.view === 'task') {
     const t = shownTask();
     $('title').textContent = t ? taskTitle(t) : 'Task';
@@ -1090,6 +1116,7 @@ function storedTab() {
 function renderAll() {
   const L = tabLink();
   $('listtools').hidden = !L;
+  renderDisplayButton();
   $('copylink').hidden = !L;
   $('forget').hidden = !L;
   $('forget').textContent = L && L.pc.v === 3 ? 'Forget this phone' : 'Forget this PC';
@@ -3166,16 +3193,17 @@ $('screenwrap').addEventListener('touchend', (ev) => {
 // slides the other way.
 // Asking has no back: it may be the first page after WorkOS's, and back
 // would go there. It has a Cancel of its own.
-const DEPTH = { unpaired: 0, asking: 0, list: 0, projects: 1, quests: 1, task: 1, sched: 1, session: 1, diff: 2 };
+const DEPTH = { unpaired: 0, asking: 0, list: 0, projects: 1, quests: 1, task: 1, sched: 1, session: 1, display: 1, diff: 2 };
 const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 function show(view) {
   const from = state.view;
   state.view = view;
+  if (from === 'display' && view !== 'display') displayStop();
   const leaving = from !== view && !$(from).hidden ? $(from) : null;
   // Measured while it still shows, since hidden it has no size.
   const where = leaving && leaving.getBoundingClientRect();
-  for (const v of ['unpaired', 'asking', 'list', 'projects', 'quests', 'task', 'sched', 'session', 'diff']) $(v).hidden = v !== view;
+  for (const v of ['unpaired', 'asking', 'list', 'projects', 'quests', 'task', 'sched', 'session', 'display', 'diff']) $(v).hidden = v !== view;
   $('back').hidden = DEPTH[view] === 0;
   renderTabs();
   renderStatus();
@@ -3219,7 +3247,7 @@ function watch(id, way, L = here()) {
   // A session started from the projects view takes that view's place in
   // history, so back goes to the session list. One opened from a task
   // takes the task's place the same way.
-  const swap = (state.watching && !again) || state.view === 'projects' || state.view === 'quests' || state.view === 'task';
+  const swap = (state.watching && !again) || state.view === 'projects' || state.view === 'quests' || state.view === 'task' || state.view === 'display';
   state.task = null;
   state.tlink = null;
   if (state.wlink && state.wlink !== L) send({ t: 'unwatch' }, state.wlink);
@@ -3731,10 +3759,357 @@ function folioCatchUp() {
   folioSend({ t: 'folio_sync' });
 }
 
+// The PC's screen
+
+// The PC's desktop as H.264 that the browser decodes. View only: nothing
+// the fingers do here reaches the PC.
+const canDecode = () => typeof VideoDecoder === 'function' && typeof EncodedVideoChunk === 'function';
+// More frames than this waiting in the decoder means the phone is behind.
+// Deltas are dropped then and a keyframe asked for, so what shows jumps to
+// now instead of catching up slowly.
+const DISPLAY_BEHIND = 3;
+// The longest side asked for. Past it a phone shows little more and the
+// relay carries a lot more.
+const DISPLAY_MOST = 1920;
+// A keyframe is the costly frame to send, so asking again waits this long.
+const KEY_AGAIN_MS = 1000;
+// A decoder that breaks this often in a row will not get better by asking.
+const DISPLAY_FAILS = 3;
+const DISPLAY_ZOOM = 8;
+
+const disp = {
+  L: null, // the link whose screen shows, null when none does
+  dec: null, // the VideoDecoder for the last "on"
+  on: null, // the last "on": { codec, w, h }
+  key: true, // deltas wait for a keyframe, as they mean nothing without one
+  seq: null, // the last frame's seq, so a frame missed is noticed
+  asked: 0, // when a keyframe was last asked for, ms
+  fails: 0, // decoder errors since a frame was last drawn
+  size: '', // the size last asked for, so a resize that changes nothing sends nothing
+  ctx: null,
+  bw: 0, // the canvas's size at scale 1, fitted to the box
+  bh: 0,
+  pan: { s: 1, x: 0, y: 0 }, // the canvas's scale and offset in the box
+};
+
+function renderDisplayButton() {
+  const L = tabLink();
+  $('opendisplay').hidden = !(L && L.display && canDecode());
+}
+
+function displayNote(text) {
+  $('displaynote').hidden = !text;
+  $('displaynote').textContent = text;
+}
+
+function openDisplay() {
+  const L = tabLink();
+  if (!L || !L.display || !canDecode()) return;
+  disp.L = L;
+  disp.pan = { s: 1, x: 0, y: 0 };
+  $('displaycanvas').hidden = true;
+  displayNote("Asking the PC for its screen");
+  show('display');
+  history.pushState({ display: true }, '');
+  renderTitle();
+  displayWatch(true);
+}
+
+// The box in device pixels, so the PC sends no more than the phone can
+// show sharp, and no less.
+function displaySize() {
+  const box = $('displaybox');
+  const dpr = window.devicePixelRatio || 1;
+  let w = Math.round((box.clientWidth || window.innerWidth || 390) * dpr);
+  let h = Math.round((box.clientHeight || window.innerHeight || 700) * dpr);
+  const over = Math.max(w, h) / DISPLAY_MOST;
+  if (over > 1) {
+    w = Math.round(w / over);
+    h = Math.round(h / over);
+  }
+  return { w, h };
+}
+
+function displayWatch(again) {
+  const L = disp.L;
+  if (!L || state.view !== 'display' || document.visibilityState === 'hidden') return;
+  const { w, h } = displaySize();
+  if (!again && disp.size === `${w}x${h}`) return;
+  disp.size = `${w}x${h}`;
+  send({ t: 'display_watch', w, h }, L);
+}
+
+function displayClose() {
+  const dec = disp.dec;
+  disp.dec = null;
+  disp.key = true;
+  disp.seq = null;
+  if (dec && dec.state !== 'closed') {
+    try {
+      dec.close();
+    } catch {}
+  }
+}
+
+// Leaving the view: the PC stops capturing, which is most of its cost.
+function displayStop() {
+  if (!disp.L) return;
+  send({ t: 'display_unwatch' }, disp.L);
+  disp.L = null;
+  disp.on = null;
+  disp.size = '';
+  displayClose();
+}
+
+function displayDecoder() {
+  displayClose();
+  const on = disp.on;
+  const dec = new VideoDecoder({
+    output: (frame) => displayDraw(dec, frame),
+    error: (e) => displayBroke(dec, e),
+  });
+  try {
+    // Annex B carries its parameter sets in the stream, so no description.
+    dec.configure({ codec: on.codec, codedWidth: on.w, codedHeight: on.h, optimizeForLatency: true });
+  } catch {
+    displayNote(`This phone cannot play the PC's screen (${on.codec}).`);
+    return;
+  }
+  disp.dec = dec;
+}
+
+function displayBroke(dec, e) {
+  if (dec !== disp.dec) return;
+  disp.dec = null;
+  if (!disp.on) return;
+  if ((e && e.name === 'NotSupportedError') || ++disp.fails >= DISPLAY_FAILS) {
+    displayNote(`This phone cannot play the PC's screen (${disp.on.codec}).`);
+    return;
+  }
+  displayDecoder();
+  askKey();
+}
+
+function askKey() {
+  if (Date.now() - disp.asked < KEY_AGAIN_MS) return;
+  disp.asked = Date.now();
+  send({ t: 'display_key' }, disp.L);
+}
+
+function displayState(L, msg) {
+  if (L !== disp.L) return;
+  if (msg.state === 'off') {
+    disp.on = null;
+    displayClose();
+    $('displaycanvas').hidden = true;
+    displayNote(typeof msg.why === 'string' && msg.why.trim() ? msg.why.trim() : 'The PC stopped showing its screen.');
+    return;
+  }
+  const ok = (n) => Number.isInteger(n) && n > 0 && n <= 16384;
+  if (msg.state !== 'on' || !ok(msg.w) || !ok(msg.h) || typeof msg.codec !== 'string' || !msg.codec) return;
+  disp.on = { codec: msg.codec, w: msg.w, h: msg.h };
+  disp.fails = 0;
+  const c = $('displaycanvas');
+  // Setting a canvas's size clears it, so the last picture stays when
+  // the size has not changed.
+  if (c.width !== msg.w) c.width = msg.w;
+  if (c.height !== msg.h) c.height = msg.h;
+  displayFit();
+  displayDecoder();
+}
+
+function displayFrame(L, msg) {
+  const dec = disp.dec;
+  if (L !== disp.L || !dec || dec.state !== 'configured' || typeof msg.b64 !== 'string') return;
+  const key = msg.key === true;
+  const seq = Number.isInteger(msg.seq) ? msg.seq : null;
+  // A delta after a frame that never came draws on the wrong picture.
+  const gap = seq !== null && disp.seq !== null && seq !== disp.seq + 1;
+  disp.seq = seq;
+  if (!key && (disp.key || gap)) {
+    disp.key = true;
+    return askKey();
+  }
+  if (!key && dec.decodeQueueSize > DISPLAY_BEHIND) {
+    disp.key = true;
+    return askKey();
+  }
+  if (key && dec.decodeQueueSize > DISPLAY_BEHIND) {
+    // A fresh decoder drops what the old one still had queued, so the
+    // keyframe shows now rather than after the frames it replaces.
+    displayDecoder();
+    disp.seq = seq;
+    if (!disp.dec) return;
+  }
+  let data;
+  try {
+    data = b64url(msg.b64);
+  } catch {
+    return;
+  }
+  try {
+    disp.dec.decode(new EncodedVideoChunk({ type: key ? 'key' : 'delta', timestamp: Number.isFinite(msg.ts) ? msg.ts : 0, data }));
+    if (key) disp.key = false;
+  } catch (e) {
+    displayBroke(disp.dec, e);
+  }
+}
+
+function displayDraw(dec, frame) {
+  try {
+    if (dec !== disp.dec || state.view !== 'display') return;
+    const c = $('displaycanvas');
+    if (!disp.ctx && typeof c.getContext === 'function') disp.ctx = c.getContext('2d', { alpha: false });
+    if (!disp.ctx) return;
+    disp.ctx.drawImage(frame, 0, 0, c.width, c.height);
+    disp.fails = 0;
+    if (c.hidden) c.hidden = false;
+    if (!$('displaynote').hidden) displayNote('');
+  } finally {
+    frame.close();
+  }
+}
+
+// The canvas fitted whole into the box at scale 1, then the pinch's
+// scale and offset on top, kept so the picture never leaves an edge of
+// the box empty while it is larger than the box.
+function displayFit() {
+  const box = $('displaybox');
+  const W = box.clientWidth;
+  const H = box.clientHeight;
+  if (!disp.on || !W || !H) return;
+  const r = Math.min(W / disp.on.w, H / disp.on.h);
+  disp.bw = disp.on.w * r;
+  disp.bh = disp.on.h * r;
+  const c = $('displaycanvas');
+  c.style.width = disp.bw + 'px';
+  c.style.height = disp.bh + 'px';
+  displayPan(disp.pan.s, disp.pan.x, disp.pan.y);
+}
+
+function displayPan(s, x, y) {
+  const box = $('displaybox');
+  const W = box.clientWidth;
+  const H = box.clientHeight;
+  s = Math.max(1, Math.min(DISPLAY_ZOOM, s));
+  const w = disp.bw * s;
+  const h = disp.bh * s;
+  x = w <= W ? (W - w) / 2 : Math.min(0, Math.max(W - w, x));
+  y = h <= H ? (H - h) / 2 : Math.min(0, Math.max(H - h, y));
+  disp.pan = { s, x, y };
+  $('displaycanvas').style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+}
+
+// Zooms by `by` about a point of the box, which stays under the finger.
+function displayZoomAt(by, px, py) {
+  const { s, x, y } = disp.pan;
+  const to = Math.max(1, Math.min(DISPLAY_ZOOM, s * by));
+  displayPan(to, px - ((px - x) / s) * to, py - ((py - y) / s) * to);
+}
+
+// Pinch and pan with any number of fingers, or a mouse: the gesture is
+// taken again whenever a finger comes or goes, so lifting one of two
+// carries on as a pan instead of jumping.
+const held = new Map(); // pointer id -> { x, y } in the box
+const grip = { s: 1, x: 0, y: 0, mx: 0, my: 0, gap: 0 };
+const tap = { x: 0, y: 0, at: 0, moved: false, many: false, last: 0, lx: 0, ly: 0 };
+
+function heldShape() {
+  const pts = [...held.values()];
+  const mx = pts.reduce((t, p) => t + p.x, 0) / pts.length;
+  const my = pts.reduce((t, p) => t + p.y, 0) / pts.length;
+  const gap = pts.length > 1 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+  return { mx, my, gap };
+}
+
+function regrip() {
+  if (!held.size) return;
+  Object.assign(grip, disp.pan, heldShape());
+}
+
+function inBox(ev) {
+  const r = $('displaybox').getBoundingClientRect();
+  return { x: ev.clientX - r.left, y: ev.clientY - r.top };
+}
+
+const displaybox = $('displaybox');
+displaybox.addEventListener('pointerdown', (ev) => {
+  if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+  const p = inBox(ev);
+  if (!held.size) Object.assign(tap, { x: p.x, y: p.y, at: Date.now(), moved: false, many: false });
+  else tap.many = true;
+  held.set(ev.pointerId, p);
+  try {
+    displaybox.setPointerCapture(ev.pointerId);
+  } catch {}
+  regrip();
+});
+displaybox.addEventListener('pointermove', (ev) => {
+  if (!held.has(ev.pointerId)) return;
+  const p = inBox(ev);
+  held.set(ev.pointerId, p);
+  if (Math.hypot(p.x - tap.x, p.y - tap.y) > 10) tap.moved = true;
+  const now = heldShape();
+  const s = Math.max(1, Math.min(DISPLAY_ZOOM, grip.gap && now.gap ? grip.s * (now.gap / grip.gap) : grip.s));
+  displayPan(s, now.mx - ((grip.mx - grip.x) / grip.s) * s, now.my - ((grip.my - grip.y) / grip.s) * s);
+});
+function letGo(ev) {
+  if (!held.delete(ev.pointerId)) return;
+  regrip();
+  if (held.size || tap.moved || tap.many || Date.now() - tap.at > 300) return;
+  // A double tap zooms in on where it fell, or back out to the whole screen.
+  if (Date.now() - tap.last < 300 && Math.hypot(tap.x - tap.lx, tap.y - tap.ly) < 30) {
+    tap.last = 0;
+    if (disp.pan.s > 1) displayPan(1, 0, 0);
+    else displayZoomAt(2.5, tap.x, tap.y);
+    return;
+  }
+  Object.assign(tap, { last: Date.now(), lx: tap.x, ly: tap.y });
+}
+displaybox.addEventListener('pointerup', letGo);
+displaybox.addEventListener('pointercancel', letGo);
+// A trackpad pinch on a computer arrives as a wheel with Ctrl held, and a
+// plain wheel or two finger swipe pans.
+displaybox.addEventListener('wheel', (ev) => {
+  ev.preventDefault();
+  if (ev.ctrlKey) {
+    const p = inBox(ev);
+    displayZoomAt(Math.exp(-ev.deltaY / 100), p.x, p.y);
+  } else {
+    displayPan(disp.pan.s, disp.pan.x - ev.deltaX, disp.pan.y - ev.deltaY);
+  }
+}, { passive: false });
+
+// A turned phone gets a picture fitted to its new shape, asked for once
+// the turning has settled.
+window.addEventListener('resize', () => {
+  if (!disp.L) return;
+  displayFit();
+  clearTimeout(displayWatch.timer);
+  displayWatch.timer = setTimeout(() => displayWatch(false), 300);
+});
+
+// A phone in a pocket should not keep the PC capturing.
+document.addEventListener('visibilitychange', () => {
+  if (!disp.L) return;
+  if (document.visibilityState === 'hidden') {
+    send({ t: 'display_unwatch' }, disp.L);
+    displayClose();
+    disp.size = '';
+  } else displayWatch(true);
+});
+
+$('opendisplay').onclick = openDisplay;
+
 $('back').onclick = () => history.back();
 window.addEventListener('popstate', () => {
   if (state.view === 'diff') return closeDiff();
   if (state.watching) return unwatch();
+  if (state.view === 'display') {
+    show('list');
+    renderTitle();
+    return;
+  }
   if (state.view === 'task') return closeTask();
   if (state.view === 'sched') return closeSched();
   if (state.view === 'projects' || state.view === 'quests') {

@@ -86,6 +86,14 @@ class Node {
     this.append(n);
     return n;
   }
+  insertBefore(n, ref) {
+    n.remove();
+    n.parentNode = this;
+    const at = this.children.indexOf(ref);
+    if (at < 0) this.children.push(n);
+    else this.children.splice(at, 0, n);
+    return n;
+  }
   replaceChildren(...nodes) {
     for (const c of this.children) c.parentNode = null;
     this.children = [];
@@ -201,8 +209,9 @@ const PC_ID = 'ab'.repeat(16);
 
 // Opens the page already paired with one PC. `folio` loads folio.js too,
 // for the markdown a reply is drawn with, and `hash` is the fragment the
-// page is opened at, as a notification's link has one.
-function openPage({ folio = false, hash = '' } = {}) {
+// page is opened at, as a notification's link has one. `globals` adds to
+// what the browser has, such as WebCodecs.
+function openPage({ folio = false, hash = '', globals = {} } = {}) {
   const root = parse(fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8'));
   const byId = (id) => root.querySelector(`[id=${id}]`);
   const sockets = [];
@@ -274,6 +283,7 @@ function openPage({ folio = false, hash = '' } = {}) {
   window.addEventListener = (t, f) => {
     if (t === 'popstate') window.onpop = f;
   };
+  Object.assign(window, globals);
   window.window = window;
   const ctx = vm.createContext(window);
   if (folio) vm.runInContext(fs.readFileSync(path.join(PUBLIC, 'folio.js'), 'utf8'), ctx, { filename: 'folio.js' });
