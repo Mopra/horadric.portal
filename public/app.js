@@ -777,6 +777,8 @@ function onMessage(L, msg) {
       // A silent brother's sessions this PC can take over, apart from its
       // own so nothing else treats them as the PC's.
       L.take = Array.isArray(msg.take) ? msg.take : [];
+      // The budget the PC's usage window shows; an older PC sends none.
+      L.limits = Array.isArray(msg.limits) ? msg.limits.filter((x) => x && typeof x.name === 'string') : [];
       if (L.taking && !L.take.some((x) => x.id === L.taking)) L.taking = null;
       pruneSent(L);
       sendHeldAnswer(L);
@@ -1002,6 +1004,7 @@ function renderTitle() {
   } else if (state.watching) {
     const s = state.wlink && state.wlink.sessions.find((x) => x.id === state.watching);
     renderKeys(s);
+    renderMeter(s, state.wlink);
     $('title').textContent = s ? s.name : 'Session';
   } else if (state.view === 'projects') {
     $('title').textContent = 'Open project';
@@ -1022,6 +1025,74 @@ function renderTitle() {
     const n = waitingList().length;
     $('title').textContent = (L ? L.pc.n : 'Horadric') + (n ? ` (${n} waiting)` : '');
   }
+}
+
+// "40 min", "2 h 05 min", "3 d 4 h": when a limit starts over, worded as
+// the PC's usage window words it.
+function untilWords(secs) {
+  const d = Math.floor(secs / 86400);
+  const h = Math.floor((secs % 86400) / 3600);
+  const m = Math.floor((secs % 3600) / 60);
+  if (d) return `${d} d ${h} h`;
+  if (h) return `${h} h ${String(m).padStart(2, '0')} min`;
+  return `${Math.max(1, m)} min`;
+}
+
+// A limit as used now: one whose reset has passed is empty again, though
+// the PC has not said so yet.
+function limitNow(l) {
+  const at = Number(l.resets_at) || 0;
+  const left = at ? at - Date.now() / 1000 : null;
+  if (left != null && left <= 0) return { used: 0, left: null };
+  return { used: Math.max(0, Math.round(Number(l.used) || 0)), left };
+}
+
+// The session's model and the account's budget, as the PC's settings
+// panel shows them, in a strip over the session. Tapped, the sheet has
+// the whole of it. Seen only: changing them is done on the PC.
+function renderMeter(s, L) {
+  let m = $('meter');
+  if (!m) {
+    m = el('button', null);
+    m.id = 'meter';
+    m.type = 'button';
+    m.onclick = () => state.watching && openSheet(state.watching, state.wlink);
+    $('session').insertBefore(m, $('changes'));
+  }
+  const limits = (L && L.limits) || [];
+  const model = s && typeof s.model === 'string' ? s.model : '';
+  m.hidden = !model && !limits.length;
+  if (m.hidden) return;
+  const right = el('span', 'mlimits');
+  for (const l of limits.slice(0, 2)) {
+    const used = limitNow(l).used;
+    const one = el('span', 'mlimit' + (used >= 90 ? ' full' : ''));
+    const bar = el('i', 'mbar');
+    bar.style.setProperty('--used', `${Math.min(100, used)}%`);
+    one.append(el('span', null, `${l.name} ${used}%`), bar);
+    right.append(one);
+  }
+  m.replaceChildren(el('span', 'mmodel', model || 'Model not known yet'), right);
+}
+
+// The sheet's lines on the model and the budget, empty when the PC told
+// neither.
+function settingsLines(s, L) {
+  const lines = [];
+  const row = (k, v) => {
+    const r = el('div', 'sheetrow');
+    r.append(el('span', 'k', k), el('span', 'v', v));
+    lines.push(r);
+  };
+  if (typeof s.model === 'string' && s.model) row('Model', s.model);
+  for (const l of L.limits || []) {
+    const { used, left } = limitNow(l);
+    row(l.name, left != null ? `${used}% used, resets in ${untilWords(left)}` : `${used}% used`);
+  }
+  if (!lines.length) return [];
+  const box = el('div', 'sheetinfo');
+  box.append(...lines, el('p', 'dim', 'Change the model on the PC, in its usage window.'));
+  return [box];
 }
 
 // The app icon's count of sessions waiting, as the pushes set it while the
@@ -2995,7 +3066,7 @@ function renderSheet() {
       }),
     ];
     for (const a of actions) a.disabled = !online;
-    body.push(...actions);
+    body.push(...settingsLines(s, sh.L), ...actions);
   } else if (sh.mode === 'rename') {
     const form = el('form', 'sheetform');
     const input = el('input');

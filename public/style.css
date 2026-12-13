@@ -584,6 +584,35 @@ html { overflow: hidden; }
 #qhint { flex-basis: 100%; margin: 0; font-size: 13px; }
 #qhint.bad { color: var(--hd-error); }
 
+/* The session's model and the account's budget, as the PC's settings
+   panel shows them. A thin bar each, no glow. */
+#meter {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 6px 12px;
+  background: var(--hd-plate-low);
+  border: 0;
+  border-bottom: 1px solid var(--hd-key-side);
+  font-size: 12px;
+  color: var(--hd-dim);
+  text-align: left;
+}
+#meter .mmodel { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--hd-read); }
+#meter .mlimits { flex: none; display: flex; gap: 12px; }
+#meter .mlimit { display: flex; flex-direction: column; gap: 3px; min-width: 64px; font-variant-numeric: tabular-nums; }
+#meter .mbar { display: block; height: 3px; border-radius: 2px; overflow: hidden; background: var(--hd-lamp-off); }
+#meter .mbar::before { content: ''; display: block; height: 100%; width: var(--used); background: var(--hd-accent-dim); }
+#meter .mlimit.full { color: var(--hd-waiting); }
+#meter .mlimit.full .mbar::before { background: var(--hd-waiting); }
+.sheetinfo { display: flex; flex-direction: column; gap: 6px; padding: 4px 4px 8px; border-bottom: 1px solid var(--hd-key-side); margin-bottom: 4px; }
+.sheetrow { display: flex; gap: 12px; font-size: 14px; }
+.sheetrow .k { flex: none; width: 72px; color: var(--hd-dim); }
+.sheetrow .v { flex: 1; min-width: 0; color: var(--hd-read); font-variant-numeric: tabular-nums; }
+.sheetinfo p { margin: 2px 0 0; font-size: 12px; }
+
 /* 0.24: what a session changed */
 #changes { flex: none; background: var(--hd-plate); border-bottom: 1px solid var(--hd-key-side); }
 #changesum {
