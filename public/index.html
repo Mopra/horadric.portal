@@ -72,7 +72,13 @@
     <form id="taskform" class="create taskform">
       <textarea id="tasktext" rows="2" placeholder="Task" autocomplete="off" autocapitalize="sentences" maxlength="16000"></textarea>
       <select id="taskproject" aria-label="Project"></select>
+      <button id="addrepo" type="button" class="plus" aria-label="Add a project" hidden>+</button>
       <button type="submit" class="pill">Send</button>
+    </form>
+    <form id="repoform" class="create" hidden>
+      <input id="repourl" placeholder="owner/name or GitHub URL" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="300">
+      <button type="submit" class="pill">Add a project</button>
+      <p id="repohint" class="dim"></p>
     </form>
     <div id="hold" class="hold" hidden><span id="holdtext"></span><button id="holdbtn" type="button" class="resume"></button></div>
   </section>
@@ -153,6 +159,7 @@
   <form id="say" hidden>
     <textarea id="saytext" rows="1" placeholder="Follow up" maxlength="16000" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"></textarea>
     <button type="button" id="taskstop" hidden>Stop</button>
+    <button type="button" id="taskclose" hidden>Close</button>
     <button type="submit">Send</button>
   </form>
 </main>

@@ -409,8 +409,9 @@ code { font-family: var(--hd-mono); color: var(--hd-code); }
 .create select { flex-basis: 70%; }
 .create input { flex-basis: 100%; }
 .create .pill { margin: 0; }
-#createhint { flex-basis: 100%; margin: 0; font-size: 13px; }
-#createhint.bad { color: var(--hd-error); }
+#createhint, #repohint { flex-basis: 100%; margin: 0; font-size: 13px; }
+#createhint.bad, #repohint.bad { color: var(--hd-error); }
+#repohint:empty { display: none; }
 .root .rpath { margin: -2px 0 6px 4px; font-size: 11px; color: var(--hd-legend); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .folder { padding: 10px 12px; }
 .folder .git, .task .new, .thead .new { flex: none; font-size: 11px; color: var(--hd-done); border: 1px solid rgba(61, 214, 140, 0.4); border-radius: 4px; padding: 1px 5px; }
@@ -671,6 +672,8 @@ body.kb #send, body.kb #say { padding-bottom: 8px; }
 
 /* The bot: giving it a task, its tasks, one task and its reply */
 .taskform select { flex: 1; }
+.taskform .plus { flex: none; height: auto; align-self: stretch; }
+#repoform { margin-top: 8px; }
 .hold { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 12px 0; padding: 0 4px; font-size: 13px; color: var(--hd-dim); }
 .hold.on { color: var(--hd-waiting); }
 #tasks { margin-bottom: 8px; }
@@ -699,3 +702,6 @@ body.kb #send, body.kb #say { padding-bottom: 8px; }
 #say { justify-content: flex-end; padding-top: 8px; }
 #say button { min-height: 42px; }
 #say #taskstop { color: var(--hd-error); }
+#say #taskclose { background: var(--hd-key-top); color: var(--hd-text); }
+.task.closing { opacity: 0.5; }
+.task .tclose { flex: none; margin: -4px -6px 0 -4px; padding: 4px 6px; border: none; background: none; color: var(--hd-dim); font-size: 18px; line-height: 1; }

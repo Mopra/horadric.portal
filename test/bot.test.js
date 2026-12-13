@@ -39,7 +39,7 @@ async function bot(hello = {}, options) {
   return p;
 }
 
-const sendButton = (p) => p.$('taskform').querySelector('button');
+const sendButton = (p) => p.$('taskform').querySelector('button[type=submit]');
 const rows = (p) => p.$('tasks').querySelectorAll('.task');
 const texts = (node, sel) => node.querySelectorAll(sel).map((n) => n.textContent);
 
@@ -401,4 +401,150 @@ test('a notification about a task opens it, before or after the bot lists it', a
   // A task the bot does not list says so.
   q.fromWorker({ t: 'open', task: 'gone', pc: PC_ID });
   assert.match(q.$('taskbody').textContent, /does not list this task/);
+});
+
+// Closing tasks and adding projects go only to a bot that said "cowork":1.
+
+// What the page asked with confirm, each answered with `yes`.
+function asks(p, yes = true) {
+  p.run(`asked = []; confirm = (q) => (asked.push(q), ${yes})`);
+  return () => JSON.parse(p.run('JSON.stringify(asked)'));
+}
+const closeAll = (p) => p.$('tasks').querySelector('button.resume');
+
+test('a finished task closes from its view without a question, and the list comes back', async () => {
+  const p = await bot({ cowork: 1 });
+  await p.pc.say(tasks([entry({ state: 'done', turn: 1, reply: 'Booked.' })]));
+  const asked = asks(p);
+  rows(p)[0].click();
+  assert.ok(visible(p.$('taskclose')));
+  p.$('taskclose').click();
+  assert.deepStrictEqual(pick(await p.pc.next('task_close')), { t: 'task_close', intent: 'i1' });
+  assert.deepStrictEqual(asked(), []);
+  assert.ok(visible(p.$('list')));
+  // Until the bot lists again the row stays, dimmed; then the list is what it says.
+  assert.ok(rows(p)[0].classList.contains('closing'));
+  await p.pc.say(tasks([]));
+  assert.strictEqual(rows(p).length, 0);
+});
+
+test('a running task asks before it is stopped and closed', async () => {
+  const p = await bot({ cowork: 1 });
+  await p.pc.say(tasks([entry({ state: 'working' })]));
+  rows(p)[0].click();
+  let asked = asks(p, false);
+  p.$('taskclose').click();
+  assert.deepStrictEqual(asked(), ['Stop and close this task?']);
+  await p.pc.quiet();
+  assert.strictEqual(p.pc.sent('task_close').length, 0);
+  assert.ok(visible(p.$('task')));
+  asked = asks(p, true);
+  p.$('taskclose').click();
+  assert.deepStrictEqual(pick(await p.pc.next('task_close')), { t: 'task_close', intent: 'i1' });
+  assert.ok(visible(p.$('list')));
+});
+
+test('finished rows close one by one, and all at once after one question', async () => {
+  const p = await bot({ cowork: 1 });
+  const t = (intent, state) => entry({ intent, state, title: 'T' + intent });
+  await p.pc.say(tasks([t('w', 'working')]));
+  // No finished task, nothing to close in the list.
+  assert.strictEqual(closeAll(p), null);
+  assert.strictEqual(p.$('tasks').querySelector('.tclose'), null);
+  await p.pc.say(tasks([t('w', 'working'), t('d', 'done'), t('f', 'failed'), t('s', 'stopped')]));
+  assert.strictEqual(rows(p).filter((r) => r.querySelector('.tclose')).length, 3);
+  assert.strictEqual(rowOf(p, 'w').querySelector('.tclose'), null);
+  rowOf(p, 'd').querySelector('.tclose').click();
+  assert.deepStrictEqual(pick(await p.pc.next('task_close')), { t: 'task_close', intent: 'd' });
+  // The tap on the cross does not open the task.
+  assert.ok(visible(p.$('list')));
+  assert.ok(rowOf(p, 'd').classList.contains('closing'));
+  const asked = asks(p);
+  closeAll(p).click();
+  assert.deepStrictEqual(asked(), ['Close all finished tasks?']);
+  assert.deepStrictEqual(pick(await p.pc.next('task_close', 2)), { t: 'task_close', finished: true });
+  assert.strictEqual(rows(p).filter((r) => r.classList.contains('closing')).length, 3);
+  assert.ok(!rowOf(p, 'w').classList.contains('closing'));
+  // One the bot could not close says why, and shows as it is again.
+  await p.pc.say({ t: 'error', for: 'task_close', intent: 'f', text: 'No task has that intent.' });
+  assert.strictEqual(p.$('note').textContent, 'No task has that intent.');
+  assert.ok(!rowOf(p, 'f').classList.contains('closing'));
+});
+
+// The row of the task with this intent, found by its title.
+function rowOf(p, intent) {
+  return rows(p).find((r) => r.querySelector('.name').textContent === 'T' + intent);
+}
+
+test('view only and an older bot see no close and no add', async () => {
+  for (const hello of [{ cowork: 1, control: false }, {}]) {
+    const p = await bot(hello);
+    await p.pc.say(tasks([entry({ state: 'done', turn: 1 }), entry({ intent: 'i2', state: 'working' })]));
+    assert.strictEqual(closeAll(p), null);
+    assert.strictEqual(p.$('tasks').querySelector('.tclose'), null);
+    assert.ok(!visible(p.$('addrepo')));
+    assert.ok(!visible(p.$('repoform')));
+    rows(p)[1].click();
+    assert.ok(!visible(p.$('taskclose')));
+    p.$('taskclose').click();
+    p.$('repourl').value = 'acme/widgets';
+    p.$('repoform').requestSubmit();
+    await p.pc.quiet();
+    assert.strictEqual(p.pc.sent('task_close').length + p.pc.sent('bot_project').length, 0);
+  }
+});
+
+test('a repository is read as owner/name or any GitHub URL', async () => {
+  const p = await bot({ cowork: 1 });
+  const of = (text) => JSON.parse(p.run(`JSON.stringify(repoOf(${JSON.stringify(text)}))`));
+  const want = { name: 'widgets', url: 'https://github.com/acme/widgets.git' };
+  for (const text of ['acme/widgets', ' acme/widgets.git ', 'https://github.com/acme/widgets', 'https://github.com/acme/widgets.git', 'https://github.com/acme/widgets/', 'ssh://git@github.com/acme/widgets.git', 'git@github.com:acme/widgets.git', 'git@github.com:acme/widgets']) {
+    assert.deepStrictEqual(of(text), want, text);
+  }
+  assert.deepStrictEqual(of('Acme-Co/my.site'), { name: 'my.site', url: 'https://github.com/Acme-Co/my.site.git' });
+  for (const text of ['', 'widgets', 'https://gitlab.com/acme/widgets', 'acme/widgets/tree/main', '/srv/acme', 'acme/.hidden']) {
+    assert.strictEqual(of(text), null, text);
+  }
+});
+
+test('a project is added from the bot view and shows its copy until it is ready', async () => {
+  const p = await bot({ cowork: 1 });
+  assert.ok(visible(p.$('addrepo')));
+  p.$('addrepo').click();
+  assert.ok(visible(p.$('repoform')));
+  const add = p.$('repoform').querySelector('button[type=submit]');
+  p.$('repourl').value = 'not a repo';
+  add.click();
+  assert.match(p.$('repohint').textContent, /owner\/name/);
+  p.$('repourl').value = 'https://github.com/acme/widgets';
+  add.click();
+  assert.deepStrictEqual(pick(await p.pc.next('bot_project')), { t: 'bot_project', name: 'widgets', url: 'https://github.com/acme/widgets.git' });
+  assert.ok(add.disabled);
+  // The bot writes it down at once and lists it while it copies.
+  await p.pc.say(tasks([], { projects: [{ name: 'widgets', url: 'https://github.com/acme/widgets.git', project: '/home/bot/work/widgets', mirror: 'cloning', why: '' }] }));
+  assert.strictEqual(p.$('repourl').value, '');
+  assert.ok(!visible(p.$('repoform')));
+  assert.deepStrictEqual(texts(p.$('taskproject'), 'option'), ['Me', 'acme', 'widgets · cloning']);
+  await p.pc.say(tasks([], { projects: [{ name: 'widgets', url: 'https://github.com/acme/widgets.git', project: '/home/bot/work/widgets', mirror: 'ready', why: '' }] }));
+  assert.deepStrictEqual(texts(p.$('taskproject'), 'option'), ['Me', 'acme', 'widgets']);
+  p.$('taskproject').value = '/home/bot/work/widgets';
+  p.$('tasktext').value = 'Fix the export';
+  sendButton(p).click();
+  assert.strictEqual((await p.pc.next('task')).project, '/home/bot/work/widgets');
+});
+
+test('a project the bot cannot reach says why, as the bot put it', async () => {
+  const p = await bot({ cowork: 1 });
+  p.$('addrepo').click();
+  p.$('repourl').value = 'globex/secret';
+  p.$('repoform').requestSubmit();
+  await p.pc.next('bot_project');
+  const why = 'The bot has no access to https://github.com/globex/secret.git: give its GitHub token access to this repository.';
+  await p.pc.say({ t: 'error', for: 'bot_project', name: 'secret', text: why });
+  assert.strictEqual(p.$('repohint').textContent, why);
+  assert.strictEqual(p.$('repourl').value, 'globex/secret');
+  assert.ok(!p.$('repoform').querySelector('button[type=submit]').disabled);
+  // Listed as failed, the picker says so.
+  await p.pc.say(tasks([], { projects: [{ name: 'secret', url: 'https://github.com/globex/secret.git', project: '/home/bot/work/secret', mirror: 'failed', why }] }));
+  assert.deepStrictEqual(texts(p.$('taskproject'), 'option'), ['Me', 'acme', 'secret · failed']);
 });

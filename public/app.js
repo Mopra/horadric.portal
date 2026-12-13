@@ -210,6 +210,10 @@ function newLink(pc) {
     hold: false, // a controller holds the bot
     usage: false, // a usage limit holds the bot
     tasking: null, // { intent, prompt, project, at, stuck }: a task sent and not yet answered
+    cowork: false, // the hello said "cowork":1 too: it takes bot_project and task_close
+    closing: new Set(), // intents of tasks a close went out for, dimmed until the next tasks
+    repos: [], // the projects registered with the bot, as its last tasks message listed them
+    projecting: null, // { name, url, at, stuck }: a project sent and not yet answered
   };
 }
 
@@ -678,8 +682,10 @@ function onMessage(L, msg) {
       L.folio = drawsFolios() && Number.isInteger(msg.folio) && msg.folio >= 1 ? Math.min(msg.folio, FOLIO) : 0;
       L.control = msg.control !== false;
       L.bot = msg.bot === 1;
+      L.cowork = L.bot && msg.cowork === 1;
       L.tasksListed = false;
-      if (!L.bot) Object.assign(L, { tasks: [], hold: false, usage: false, tasking: null });
+      L.projecting = null;
+      if (!L.bot) Object.assign(L, { tasks: [], hold: false, usage: false, tasking: null, repos: [] });
       if (watched && state.watching) {
         // The PC streams a Folio from scratch on every watch.
         if (state.fview && typeof state.fview.reset === 'function') state.fview.reset();
@@ -773,6 +779,9 @@ function onMessage(L, msg) {
       if (L.tasking && msg.intent === L.tasking.intent) taskTaken(L);
       else if (state.tlink === L && state.saying && msg.intent === state.saying.intent) saidTaken();
       break;
+    case 'bot_projected':
+      if (L.projecting && msg.name === L.projecting.name) projected(L);
+      break;
     case 'changes':
       if (watched && msg.id === state.watching) {
         state.changes = Array.isArray(msg.files) ? msg.files.filter((f) => f && typeof f.path === 'string') : [];
@@ -829,6 +838,22 @@ function onMessage(L, msg) {
         L.tasking = null;
         renderBot();
         tell(L, msg.text || 'The bot did not take the task.');
+        break;
+      }
+      if (msg.for === 'task_close') {
+        if (typeof msg.intent === 'string' && msg.intent) L.closing.delete(msg.intent);
+        else L.closing.clear();
+        renderTasks();
+        tell(L, msg.text || 'The bot did not close the task.');
+        break;
+      }
+      if (msg.for === 'bot_project') {
+        // A copy that failed comes long after the press, and says so as well.
+        if (L.projecting && (!msg.name || msg.name === L.projecting.name)) L.projecting = null;
+        renderBot();
+        const text = msg.text || 'The bot did not take the project.';
+        if (botLink() === L && !$('repoform').hidden) repoHint(text, true);
+        else tell(L, text);
         break;
       }
       // A follow up refused stays in its field, for the human to send
@@ -1312,6 +1337,9 @@ const TASK = {
 const TASK_ENDED = new Set(['done', 'failed', 'stopped']);
 // More can be said to a task whose turn ended, while its session lives.
 const taskHears = (t) => (t.state === 'done' || t.state === 'failed') && t.ended !== true;
+// Closing a task and adding a project go only to a bot that said
+// "cowork":1, and only from a phone that may act.
+const coworks = (L) => !!L && L.bot && L.cowork && L.control;
 
 // The bot the list shows: the tab's machine, or in "All" the first one.
 function botLink() {
@@ -1375,6 +1403,11 @@ function gotTasks(L, msg) {
   L.tasksListed = true;
   L.hold = msg.hold === true;
   L.usage = msg.usage === true;
+  L.repos = Array.isArray(msg.projects) ? msg.projects.filter((r) => r && typeof r.name === 'string') : [];
+  // The list is what the bot says: a closed task is gone from it, one it
+  // did not close is shown as it is again.
+  L.closing.clear();
+  if (L.projecting && L.repos.some((r) => r.name === L.projecting.name)) projected(L);
   // A task in the list was taken, whether or not its answer got through,
   // and so was a follow up to one that is at work again.
   if (L.tasking && L.tasks.some((t) => t.intent === L.tasking.intent)) taskTaken(L);
@@ -1432,20 +1465,37 @@ function renderBot() {
   $('taskform').hidden = !L.control;
   const sel = $('taskproject');
   const keep = sel.value;
-  const projects = L.projects.filter((p) => p && p.path);
+  const projects = L.projects.filter((p) => p && p.path).map((p) => ({ path: p.path, name: p.name || baseName(p.path) }));
+  // A project registered with the bot, with its copy's state until it is ready.
+  for (const r of L.repos) {
+    if (!r.project) continue;
+    let p = projects.find((x) => x.path === r.project);
+    if (!p) projects.push((p = { path: r.project, name: r.name }));
+    const word = MIRROR[r.mirror];
+    if (word) p.name += ` · ${word}`;
+    if (r.mirror === 'failed' && r.why) p.why = r.why;
+  }
   sel.replaceChildren(
     ...[{ path: '', name: 'Me' }, ...projects].map((p) => {
       const o = document.createElement('option');
       o.value = p.path;
       o.textContent = p.name || baseName(p.path);
+      if (p.why) o.title = p.why;
       return o;
     }),
   );
   sel.value = projects.some((p) => p.path === keep) ? keep : '';
   const sending = !!L.tasking && !L.tasking.stuck;
-  const b = $('taskform').querySelector('button');
+  const b = $('taskform').querySelector('button[type=submit]');
   b.disabled = !online || sending;
   b.textContent = sending ? 'Sending...' : 'Send';
+  const adds = coworks(L);
+  $('addrepo').hidden = !adds;
+  if (!adds) $('repoform').hidden = true;
+  const adding = !!L.projecting && !L.projecting.stuck;
+  const rb = $('repoform').querySelector('button[type=submit]');
+  rb.disabled = !online || adding;
+  rb.textContent = adding ? 'Adding...' : 'Add a project';
   const held = L.hold || L.usage;
   $('hold').hidden = !held && !L.control;
   $('hold').classList.toggle('on', held);
@@ -1462,6 +1512,17 @@ function renderTasks() {
   const sec = el('section', 'group');
   const head = el('div', 'ghead');
   head.append(el('h2', null, many() && !tabLink() ? `Tasks · ${L.pc.n}` : 'Tasks'));
+  const finished = L.tasks.filter((t) => TASK_ENDED.has(t.state));
+  if (coworks(L) && finished.length) {
+    const b = el('button', 'resume', 'Close finished');
+    b.type = 'button';
+    b.disabled = L.link !== 'online';
+    b.onclick = () => {
+      if (!coworks(L) || L.link !== 'online' || !confirm('Close all finished tasks?')) return;
+      closeTasks(L, { t: 'task_close', finished: true }, finished.map((t) => t.intent));
+    };
+    head.append(b);
+  }
   sec.append(head);
   // The bot lists them oldest first.
   for (const t of L.tasks.slice().reverse()) sec.append(taskRow(t, L));
@@ -1473,7 +1534,7 @@ const firstLine = (text) => String(text).split('\n').map((l) => l.trim()).find(B
 
 function taskRow(t, L) {
   const [word, lamp, cls] = TASK[t.state] || [String(t.state || ''), '', ''];
-  const row = el('div', 'sess task ' + cls);
+  const row = el('div', 'sess task ' + cls + (L.closing.has(t.intent) ? ' closing' : ''));
   row.setAttribute('role', 'button');
   row.tabIndex = 0;
   const what = el('div', 'what');
@@ -1484,6 +1545,17 @@ function taskRow(t, L) {
   row.append(el('i', 'lamp ' + lamp), what);
   if (isNew(L, t)) row.append(el('span', 'new', 'new'));
   row.append(el('span', 'where', t.project ? baseName(t.project) : 'Me'));
+  if (coworks(L) && TASK_ENDED.has(t.state)) {
+    const x = el('button', 'tclose', '\u00d7');
+    x.type = 'button';
+    x.setAttribute('aria-label', 'Close');
+    x.disabled = L.link !== 'online';
+    x.onclick = (ev) => {
+      ev.stopPropagation();
+      if (coworks(L) && L.link === 'online') closeTasks(L, { t: 'task_close', intent: t.intent }, [t.intent]);
+    };
+    row.append(x);
+  }
   row.onclick = () => openTask(t.intent, L);
   return row;
 }
@@ -1596,13 +1668,24 @@ function renderTask() {
   const stops = !TASK_ENDED.has(t.state);
   const sending = !!state.saying;
   const go = $('say').querySelector('button[type=submit]');
-  $('say').hidden = !L.control || !(hears || stops);
+  const closes = coworks(L);
+  $('say').hidden = !L.control || !(hears || stops || closes);
   $('saytext').hidden = !hears;
   go.hidden = !hears;
   go.disabled = !online || sending;
   go.textContent = sending ? 'Sending...' : 'Send';
   $('taskstop').hidden = !stops;
   $('taskstop').disabled = !online;
+  $('taskclose').hidden = !closes;
+  $('taskclose').disabled = !online;
+}
+
+// The row dims until the next tasks says what became of it.
+function closeTasks(L, msg, intents) {
+  haptic('send');
+  send(msg, L);
+  for (const i of intents) L.closing.add(i);
+  renderTasks();
 }
 
 // The bot has the follow up: the words leave the field, unless the human
@@ -1695,6 +1778,68 @@ $('taskstop').onclick = () => {
   if (!L || !t || !L.control || TASK_ENDED.has(t.state) || !confirm('Stop this task?')) return;
   haptic('send');
   send({ t: 'task_stop', intent: t.intent }, L);
+};
+$('taskclose').onclick = () => {
+  const L = state.tlink;
+  const t = shownTask();
+  if (!t || !coworks(L) || L.link !== 'online') return;
+  if (!TASK_ENDED.has(t.state) && !confirm('Stop and close this task?')) return;
+  closeTasks(L, { t: 'task_close', intent: t.intent }, [t.intent]);
+  history.back();
+};
+
+// Adding a project (PORTAL.md, "Projects and cowork"): the bot copies a
+// GitHub repository with its own token, which may not reach every one.
+
+// A copy's state in the picker; a ready one says nothing.
+const MIRROR = { none: 'new', cloning: 'cloning', failed: 'failed' };
+
+// `owner/name`, or a GitHub https or ssh URL, as the bot's https remote
+// and the folder name it is kept under. Null for anything else.
+function repoOf(text) {
+  const m = /^(?:https?:\/\/(?:www\.)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)?([a-z0-9-]+)\/([a-z0-9._-]+?)(?:\.git)?\/?$/i.exec(String(text).trim());
+  if (!m || !/^[a-z0-9][a-z0-9._-]{0,99}$/i.test(m[2])) return null;
+  return { name: m[2], url: `https://github.com/${m[1]}/${m[2]}.git` };
+}
+
+function repoHint(text, bad) {
+  $('repohint').className = bad ? 'dim bad' : 'dim';
+  $('repohint').textContent = text;
+}
+
+// The bot has it, or lists it: the field empties and closes.
+function projected(L) {
+  const p = L.projecting;
+  L.projecting = null;
+  if (p && repoOf($('repourl').value)?.name === p.name) {
+    $('repourl').value = '';
+    $('repoform').hidden = true;
+    repoHint('');
+  }
+  renderBot();
+}
+
+$('addrepo').onclick = () => {
+  $('repoform').hidden = !$('repoform').hidden;
+  if (!$('repoform').hidden) $('repourl').focus();
+};
+$('repourl').addEventListener('input', () => repoHint(''));
+$('repoform').onsubmit = (ev) => {
+  ev.preventDefault();
+  const L = botLink();
+  if (!coworks(L) || L.link !== 'online' || (L.projecting && !L.projecting.stuck)) return;
+  const repo = repoOf($('repourl').value);
+  if (!repo) return repoHint('A GitHub repository: owner/name or its URL.', true);
+  haptic('send');
+  repoHint('');
+  const p = (L.projecting = { ...repo, at: Date.now(), stuck: false });
+  send({ t: 'bot_project', name: repo.name, url: repo.url }, L);
+  renderBot();
+  setTimeout(() => {
+    if (L.projecting !== p) return;
+    p.stuck = true;
+    renderBot();
+  }, 20000);
 };
 
 // Starting and resuming
