@@ -1103,6 +1103,10 @@ body.kb #send, body.kb #say { margin-bottom: 8px; }
 /* The bot: giving it a task, its tasks, one task and its reply */
 #bot { margin-top: 4px; }
 .taskform select { flex: 1; }
+/* The Claude section: the model picked where the session rows have their button. */
+.claude .modelpick { flex: 0 1 46%; min-width: 0; padding: 6px 8px; font: inherit; font-size: 13px; color: var(--hd-text); background: var(--hd-accent-faint); border: 1px solid transparent; border-radius: 8px; }
+.claude .modelpick:focus { outline: none; border-color: var(--hd-accent-dim); }
+.claude .note { font-size: 12px; line-height: 1.45; padding: 6px 4px 0; }
 .taskform .plus { flex: none; width: 44px; height: 44px; }
 #repoform { margin-top: 8px; }
 .hold { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 10px 16px 0; padding: 0 4px; font-size: 13px; color: var(--hd-dim); }

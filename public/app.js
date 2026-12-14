@@ -786,6 +786,10 @@ function onMessage(L, msg) {
       L.take = Array.isArray(msg.take) ? msg.take : [];
       // The budget the PC's usage window shows; an older PC sends none.
       L.limits = Array.isArray(msg.limits) ? msg.limits.filter((x) => x && typeof x.name === 'string') : [];
+      // The Claude login and the model new sessions start on; an older PC
+      // sends neither.
+      L.account = msg.account && Array.isArray(msg.account.list) ? msg.account : null;
+      L.model = msg.model && typeof msg.model === 'object' && Array.isArray(msg.model.choices) ? msg.model : null;
       if (L.taking && !L.take.some((x) => x.id === L.taking)) L.taking = null;
       pruneSent(L);
       sendHeldAnswer(L);
@@ -1414,8 +1418,81 @@ function renderList() {
     if (!g.list.length && !startingHere) sec.append(el('div', 'dim none', 'No sessions'));
     out.push(sec);
   }
+  if (!all && links.length && (links[0].account || links[0].model)) out.push(claudeSection(links[0]));
   $('groups').replaceChildren(...out);
   $('empty').hidden = out.length > 0 || !links.some((L) => L.link === 'online');
+}
+
+// What chose the model new sessions start on, as the PC said it.
+const MODEL_FROM = {
+  horadric: 'picked in Horadric',
+  env: 'from ANTHROPIC_MODEL',
+  settings: "from Claude Code's settings",
+  claude: "Claude's own pick for the plan",
+};
+
+// The Claude account the PC's sessions run on, the others it keeps to
+// switch to, and the model new sessions start on (docs/PORTAL.md, "the
+// Claude account and model"). Switching is the PC's usage window's own.
+function claudeSection(L) {
+  const sec = el('section', 'group claude');
+  const head = el('div', 'ghead');
+  head.append(el('h2', null, 'Claude'));
+  sec.append(head);
+  const may = L.control && L.link === 'online';
+  const acc = L.account;
+  if (acc) {
+    const switching = acc.switching && typeof acc.switching.to === 'string' ? acc.switching : null;
+    for (const a of acc.list) {
+      if (!a || typeof a.email !== 'string') continue;
+      const b = el('div', 'sess' + (a.live ? '' : ' paused'));
+      const what = el('div', 'what');
+      const about = [a.plan, a.org].filter((x) => typeof x === 'string' && x).join(' · ');
+      what.append(el('div', 'name', a.email), el('div', 'line', about || 'Claude account'));
+      b.append(el('i', 'lamp ' + (a.live ? 'idle' : 'paused')), what);
+      if (a.live) {
+        b.append(el('span', 'where', 'In use'));
+      } else if (switching && switching.to === a.id) {
+        const n = Number(switching.waits) || 0;
+        b.append(el('span', 'where', n ? `Switching, waits for ${n}` : 'Switching...'));
+      } else if (may) {
+        const r = el('button', 'resume', 'Switch');
+        r.disabled = !!switching;
+        r.onclick = () => {
+          send({ t: 'account_switch', id: a.id }, L);
+          r.disabled = true;
+          r.textContent = 'Switching...';
+        };
+        b.append(r);
+      }
+      sec.append(b);
+    }
+  }
+  const m = L.model;
+  if (m) {
+    const b = el('div', 'sess');
+    const what = el('div', 'what');
+    const name = typeof m.name === 'string' ? m.name : 'Not known';
+    what.append(el('div', 'name', 'Model'), el('div', 'line', `${name}, ${MODEL_FROM[m.from] || 'new sessions'}`));
+    b.append(el('i', 'lamp idle'), what);
+    if (may) {
+      const pick = el('select', 'modelpick');
+      pick.setAttribute('aria-label', 'Model for new sessions');
+      const opt = (value, text) => {
+        const o = el('option', null, text);
+        o.value = value;
+        return o;
+      };
+      pick.append(opt('', 'Default'));
+      for (const c of m.choices) if (c && typeof c.value === 'string') pick.append(opt(c.value, c.name || c.value));
+      pick.value = typeof m.value === 'string' ? m.value : '';
+      pick.onchange = () => send({ t: 'model_set', value: pick.value || null }, L);
+      b.append(pick);
+    }
+    sec.append(b);
+  }
+  sec.append(el('p', 'dim note', 'A switch of account moves every running session: each stops once its turn is done and all resume on the new account. A model applies to new sessions, and running ones that did not pick their own switch once free.'));
+  return sec;
 }
 
 // A silent brother's sessions, each with "Take over": the PC asks to
