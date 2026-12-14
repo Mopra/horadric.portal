@@ -72,7 +72,6 @@
   --rune-naudiz: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M5 1.5v11M2.4 4.6l5.2 4'/%3E%3C/svg%3E");
   --rune-algiz: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12.5v-11M1.8 3.4 5 7l3.2-3.6'/%3E%3C/svg%3E");
   --rune-ansuz: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 1.5v11M3 1.8l4.4 2.8M3 5.4l4.4 2.8'/%3E%3C/svg%3E");
-  --rune-ingwaz: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14' fill='none' stroke='%23fff' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 1.5 8.2 7 5 12.5 1.8 7z'/%3E%3C/svg%3E");
 }
 
 /* Light: parchment rather than paper, the same runes in deeper ink. */
@@ -280,7 +279,7 @@ body:has(#unpaired:not([hidden])) #bar, body:has(#asking:not([hidden])) #bar { v
 .lamp.review { background: var(--hd-done); }
 .lamp.blocked { background: var(--hd-error); }
 .lamp.paused { background: transparent; box-shadow: inset 0 0 0 1.5px var(--hd-legend); }
-.lamp.working, .lamp.connecting, .lamp.waiting, .spinner, .fo-live-mark {
+.lamp.working, .lamp.connecting, .lamp.waiting, .fo-live-mark {
   width: 10px;
   height: 14px;
   border: 0;
@@ -289,12 +288,11 @@ body:has(#unpaired:not([hidden])) #bar, body:has(#asking:not([hidden])) #bar { v
   box-shadow: none;
   transform: none;
 }
-.lamp.working, .spinner, .fo-live-mark { color: var(--hd-rune); }
+.lamp.working, .fo-live-mark { color: var(--hd-rune); }
 .lamp.connecting { color: var(--hd-waiting); }
 .lamp.waiting { color: var(--hd-waiting); }
 .lamp.working::before, .lamp.working::after,
 .lamp.connecting::before, .lamp.connecting::after,
-.spinner::before, .spinner::after,
 .fo-live-mark::before, .fo-live-mark::after,
 .lamp.waiting::before {
   content: "";
@@ -305,14 +303,11 @@ body:has(#unpaired:not([hidden])) #bar, body:has(#asking:not([hidden])) #bar { v
   mask: var(--rune-sowilo) center / contain no-repeat;
   animation: carve 2.4s var(--hd-spring) infinite backwards;
 }
-.lamp.working::after, .lamp.connecting::after, .spinner::after, .fo-live-mark::after {
+.lamp.working::after, .lamp.connecting::after, .fo-live-mark::after {
   -webkit-mask-image: var(--rune-kenaz);
   mask-image: var(--rune-kenaz);
   animation-delay: 1.2s;
 }
-.spinner::before { -webkit-mask-image: var(--rune-ingwaz); mask-image: var(--rune-ingwaz); }
-.spinner::before, .spinner::after { animation-duration: 1.6s; }
-.spinner::after { animation-delay: 0.8s; }
 .lamp.connecting::before, .lamp.connecting::after { animation-duration: 1.6s; }
 .lamp.connecting::after { animation-delay: 0.8s; }
 /* Need, held still and breathing: it waits on the human. */
@@ -1059,6 +1054,6 @@ body.kb #send, body.kb #say { margin-bottom: 8px; }
   .view.entering, .view.leaving, #screenbox, .sheet, .sheetbox { animation: none; }
   .bone, #send .clip.busy, .ctop::before { animation: none; }
   /* The runes stand still, cut and whole. */
-  .lamp.working::before, .lamp.connecting::before, .spinner::before, .fo-live-mark::before, .lamp.waiting::before { animation: none; clip-path: none; opacity: 1; }
-  .lamp.working::after, .lamp.connecting::after, .spinner::after, .fo-live-mark::after { display: none; }
+  .lamp.working::before, .lamp.connecting::before, .fo-live-mark::before, .lamp.waiting::before { animation: none; clip-path: none; opacity: 1; }
+  .lamp.working::after, .lamp.connecting::after, .fo-live-mark::after { display: none; }
 }

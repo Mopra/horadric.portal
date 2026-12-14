@@ -1389,7 +1389,7 @@ function renderList() {
     const startingHere = g.starts.some(({ L, path }) => L.starting && L.starting.project === path);
     if (startingHere) {
       const row = el('div', 'sess starting');
-      row.append(el('i', 'spinner'), el('div', 'what', 'Starting a session...'));
+      row.append(el('div', 'what', 'Starting a session...'));
       sec.append(row);
     }
     for (const s of g.list) {
@@ -2484,7 +2484,7 @@ function say(text) {
 }
 
 // `ask` is the message that starts it: start in a known folder, or
-// create a new one. `path` only marks where the spinner goes.
+// create a new one. `path` only marks where the starting line goes.
 function startIn(path, ask = { t: 'start', project: path }, L = here()) {
   if (!L) return;
   const at = Date.now();
@@ -2493,7 +2493,7 @@ function startIn(path, ask = { t: 'start', project: path }, L = here()) {
   renderList();
   renderFolders();
   send(ask, L);
-  // A PC that never answers must not leave the spinner forever.
+  // A PC that never answers must not leave the starting line forever.
   setTimeout(() => {
     if (!L.starting || L.starting.at !== at) return;
     L.starting = null;
@@ -2575,7 +2575,7 @@ function renderFolders() {
     sec.append(el('h2', null, r.name || baseName(r.path)), el('div', 'rpath', r.path));
     if (creating) {
       const row = el('div', 'sess starting');
-      row.append(el('i', 'spinner'), el('div', 'what', 'Making the project...'));
+      row.append(el('div', 'what', 'Making the project...'));
       sec.append(row);
     }
     for (const f of list) {
@@ -2586,7 +2586,7 @@ function renderFolders() {
       const what = el('div', 'what');
       what.append(el('div', 'name', f.name || baseName(f.path)));
       if (busyHere) what.append(el('div', 'line', 'Starting a session...'));
-      row.append(busyHere ? el('i', 'spinner') : el('i', 'lamp'), what);
+      row.append(el('i', 'lamp'), what);
       if (f.git) row.append(el('span', 'git', 'git'));
       row.onclick = () => {
         if (!busy) startIn(f.path, undefined, L);
@@ -3319,7 +3319,7 @@ function renderSheet() {
       body.push(el('p', 'sheettext', sh.none));
     } else if (sh.text == null) {
       const row = el('div', 'sheetwait');
-      row.append(el('i', 'spinner'), el('span', null, 'Getting the last reply...'));
+      row.append(el('span', null, 'Getting the last reply...'));
       body.push(row);
     } else {
       body.push(el('pre', 'reply', sh.text));
