@@ -1,6 +1,6 @@
 /* A Folio's transcript on the phone (folio.js), as a phone's chat reads:
    one reading column, the human's turns in a bubble to the right, Claude's
-   words as plain prose, tool runs folded into one small card. The
+   words as plain prose, tool runs folded into one quiet row. The
    cards (ask, question, plan) are folio-cards.css's. Only the --hd-*
    tokens, so the project's accent and the desktop's look come through. */
 
@@ -23,9 +23,7 @@
 
 .fo-more {
   text-align: center;
-  font: 400 11px/1.4 var(--hd-brand);
-  letter-spacing: 0.14em;
-  text-transform: lowercase;
+  font-size: 13px;
   color: var(--hd-legend);
   padding: 4px 0 14px;
   cursor: pointer;
@@ -90,16 +88,15 @@
   color: var(--hd-legend);
 }
 
-/* The human's turn: a bubble to the right, tinted with the project. */
+/* The human's turn: a bubble to the right, tinted with the accent. */
 .fo-prompt { display: flex; justify-content: flex-end; }
 .fo-prompt .fo-cut { position: absolute; right: 0; bottom: -20px; }
 .fo-plate {
   display: flex;
   max-width: 84%;
   padding: 10px 16px;
-  border-radius: 22px 22px 6px 22px;
+  border-radius: 18px;
   background: color-mix(in srgb, var(--hd-accent) 16%, var(--hd-surface));
-  border: 0.5px solid color-mix(in srgb, var(--hd-accent) 22%, transparent);
 }
 .fo-plate-mark { display: none; }
 .fo-plate-text {
@@ -121,8 +118,7 @@
   display: block;
   max-width: 132px;
   max-height: 132px;
-  border-radius: 16px;
-  box-shadow: 0 0 0 0.5px var(--hd-bevel-light);
+  border-radius: 12px;
 }
 .fo-thumb-none {
   width: 96px;
@@ -188,20 +184,12 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 16px; }
 }
 .fo-code {
   margin: 0 0 14px;
-  border-radius: 16px;
+  border-radius: 10px;
   background: var(--hd-well);
-  box-shadow: inset 0 0 0 0.5px var(--hd-engrave-light);
-}
-.fo-code-lang {
-  padding: 10px 14px 0;
-  font: 400 10.5px var(--hd-brand);
-  letter-spacing: 0.12em;
-  text-transform: lowercase;
-  color: var(--hd-legend);
 }
 .fo-pre {
   margin: 0;
-  padding: 8px 14px 12px;
+  padding: 10px 12px;
   overflow-x: auto;
   font: 13px/1.45 var(--hd-mono);
   color: var(--hd-code);
@@ -237,14 +225,8 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 16px; }
   font-size: 14px;
 }
 
-/* A run of tools and its steps: one small card, folded by default. */
-.fo-tools {
-  padding: 4px 8px;
-  border-radius: 18px;
-  background: var(--hd-surface);
-  border: 0.5px solid var(--hd-key-side);
-}
-.fo-tools > .fo-row { padding: 0 4px; }
+/* A run of tools and its steps: one quiet row, folded by default. */
+.fo-tools > .fo-row { padding: 0 4px; margin: 0 -4px; }
 .fo-run-icon.fo-live { color: var(--hd-accent); }
 .fo-run-icon.fo-bad { color: var(--hd-error); }
 .fo-steps { margin-top: 2px; }
@@ -315,7 +297,7 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 16px; }
 .fo-out {
   margin: 2px 0 6px 24px;
   padding: 8px 10px;
-  border-radius: 12px;
+  border-radius: 8px;
   background: var(--hd-well);
   overflow-x: auto;
   font: 12px/1.45 var(--hd-mono);
@@ -405,14 +387,8 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 16px; }
   .fo-busy-mark::before, .fo-busy-mark::after, .fo-busy-text::before { animation: none; clip-path: none; opacity: 0.9; }
 }
 
-/* A turn's end, and the short rule under it in the project's colour. */
+/* A turn's end. */
 .fo-foot-failed .fo-small { color: var(--hd-error); }
-.fo-foot-rule {
-  width: 28px;
-  height: 1px;
-  margin-top: 8px;
-  background: var(--hd-accent-dim);
-}
 
 /* A /btw aside, set in behind a thin accent rule. */
 .fo-aside {
@@ -472,8 +448,7 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 16px; }
 /* What waits, only when the cards did not load. */
 .fo-cardless {
   padding: 12px 14px;
-  border-radius: 18px;
-  background: var(--hd-surface);
+  border-radius: 12px;
   box-shadow: inset 0 0 0 1px var(--hd-waiting);
 }
 .fo-cardless-title { color: var(--hd-waiting); font-size: 14px; }
@@ -482,10 +457,9 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 16px; }
 .fo-note {
   margin-top: 12px;
   padding: 10px 14px;
-  border-radius: 16px;
+  border-radius: 12px;
   font-size: 13px;
   color: var(--hd-error);
-  background: var(--hd-surface);
   box-shadow: inset 0 0 0 1px var(--hd-error-dim);
 }
 .fo-note[hidden] { display: none; }

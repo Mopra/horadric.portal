@@ -133,7 +133,7 @@
           i++;
         }
         i++;
-        parent.appendChild(codeBlock(body.join('\n'), m[2]));
+        parent.appendChild(codeBlock(body.join('\n')));
         continue;
       }
       const head = heading(line);
@@ -245,9 +245,8 @@
     return i;
   }
 
-  function codeBlock(text, lang) {
+  function codeBlock(text) {
     const wrap = el('div', 'fo-code');
-    if (lang) wrap.appendChild(el('div', 'fo-code-lang', lang));
     const pre = el('pre', 'fo-pre');
     pre.appendChild(el('code', null, text));
     wrap.appendChild(pre);
@@ -864,7 +863,7 @@
           /* a time the phone cannot show is no reason to lose the line */
         }
       }
-      e.append(line, el('div', 'fo-foot-rule'));
+      e.append(line);
       return e;
     }
 

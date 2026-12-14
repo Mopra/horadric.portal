@@ -1,7 +1,7 @@
 // Keeps the page openable without a network, and always prefers a fresh
 // copy when there is one, so an update reaches the phone at once.
-const CACHE = 'horadric-portal-v33';
-const SHELL = ['/', '/index.html', '/app.js', '/phonekey.js', '/ask.js', '/style.css', '/folio.js', '/folio.css', '/folio-cards.js', '/folio-cards.css', '/manifest.webmanifest', '/icon.png', '/icon-256.png', '/stone.webp', '/geist-mono.woff2'];
+const CACHE = 'horadric-portal-v34';
+const SHELL = ['/', '/index.html', '/app.js', '/phonekey.js', '/ask.js', '/style.css', '/folio.js', '/folio.css', '/folio-cards.js', '/folio-cards.css', '/manifest.webmanifest', '/apple-touch-icon-v2.png', '/icon-512-v2.png', '/icon-256-v2.png', '/stone.webp', '/geist-mono.woff2'];
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -83,8 +83,8 @@ self.addEventListener('push', (ev) => {
         body: over.body,
         tag: over.tag,
         renotify: true,
-        icon: '/icon.png',
-        badge: '/icon.png',
+        icon: '/icon-512-v2.png',
+        badge: '/icon-512-v2.png',
         data: over.data,
       })
     : d
@@ -92,8 +92,8 @@ self.addEventListener('push', (ev) => {
         body: typeof d.body === 'string' ? d.body : '',
         tag: 'horadric-' + d.id,
         renotify: true,
-        icon: '/icon.png',
-        badge: '/icon.png',
+        icon: '/icon-512-v2.png',
+        badge: '/icon-512-v2.png',
         actions: answers.map((o, i) => ({ action: String(i), title: o.label })),
         data: {
           id: d.id,
@@ -106,8 +106,8 @@ self.addEventListener('push', (ev) => {
         body: 'A session waits for you',
         tag: 'horadric-wait',
         renotify: true,
-        icon: '/icon.png',
-        badge: '/icon.png',
+        icon: '/icon-512-v2.png',
+        badge: '/icon-512-v2.png',
       });
   const badge =
     d && Number.isFinite(d.waiting) && self.navigator.setAppBadge

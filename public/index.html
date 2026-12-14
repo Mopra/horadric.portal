@@ -11,8 +11,8 @@
 <meta name="apple-mobile-web-app-title" content="Horadric">
 <title>Horadric</title>
 <link rel="manifest" href="/manifest.webmanifest">
-<link rel="icon" href="/icon-256.png">
-<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon-256-v2.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon-v2.png">
 <link rel="preload" href="/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/folio.css">
@@ -23,7 +23,7 @@
 #folio { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 #folio[hidden], #fthumbs[hidden], #stop[hidden] { display: none; }
 #fthumbs { display: flex; gap: 8px; padding: 0 16px 8px; overflow-x: auto; }
-.fthumb { position: relative; flex: none; width: 60px; height: 60px; border-radius: 16px; overflow: hidden; background: var(--hd-well); border: 0.5px solid var(--hd-glass-edge); }
+.fthumb { position: relative; flex: none; width: 60px; height: 60px; border-radius: 12px; overflow: hidden; background: var(--hd-well); }
 .fthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .fthumbx { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 15px; line-height: 22px; }
 </style>
@@ -39,10 +39,8 @@
 
 <main id="unpaired" class="view" hidden>
   <div class="hero">
-    <div class="drift" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-    <img class="stone" src="/stone.webp" alt="" width="148" height="148">
-    <p class="eyebrow">town portal</p>
-    <h1>Your sessions, in your pocket.</h1>
+    <img class="stone" src="/stone.webp" alt="" width="88" height="88">
+    <h1>Town Portal</h1>
     <p class="lead">Reach the agents on your PC from here.</p>
   </div>
   <ol>
@@ -50,20 +48,19 @@
     <li>Scan the code it shows with this phone, or open the link it prints.</li>
     <li>Add this page to your home screen.</li>
   </ol>
-  <p class="or"><button id="signin" class="pill">Sign in</button><span class="dim">Signed in on the PC too? Sign in here and the PC lets this phone in, no code to scan.</span></p>
+  <p class="or"><button id="signin" class="pill">Sign in</button><span class="dim">Signed in on the PC too? Then no code is needed.</span></p>
   <form id="pasteform" class="paste">
     <input id="pastelink" type="url" placeholder="Or paste a pairing link" autocomplete="off" autocapitalize="off" spellcheck="false">
     <button type="submit" class="pill">Pair</button>
   </form>
   <p id="pastehint" class="dim"></p>
-  <p class="dim">On an iPhone the home screen app does not share the browser's pairing. Pair in the browser, tap Copy pairing link there, and paste it here.</p>
-  <p class="dim">The key stays in the link and on this phone. The relay passes encrypted frames and cannot read them.</p>
+  <p class="dim">On iPhone the home screen app pairs on its own: copy the pairing link in the browser and paste it here.</p>
+  <p class="dim">The key stays on this phone. The relay cannot read what passes.</p>
 </main>
 
 <main id="asking" class="view" hidden>
   <div class="hero">
-    <img class="stone" src="/stone.webp" alt="" width="148" height="148">
-    <p class="eyebrow">town portal</p>
+    <img class="stone" src="/stone.webp" alt="" width="88" height="88">
   </div>
   <p id="askwho" class="dim"></p>
   <p id="asktext"></p>

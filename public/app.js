@@ -1449,7 +1449,7 @@ function claudeSection(L) {
       const what = el('div', 'what');
       const about = [a.plan, a.org].filter((x) => typeof x === 'string' && x).join(' · ');
       what.append(el('div', 'name', a.email), el('div', 'line', about || 'Claude account'));
-      b.append(el('i', 'lamp ' + (a.live ? 'idle' : 'paused')), what);
+      b.append(what);
       if (a.live) {
         b.append(el('span', 'where', 'In use'));
       } else if (switching && switching.to === a.id) {
@@ -1474,7 +1474,7 @@ function claudeSection(L) {
     const what = el('div', 'what');
     const name = typeof m.name === 'string' ? m.name : 'Not known';
     what.append(el('div', 'name', 'Model'), el('div', 'line', `${name}, ${MODEL_FROM[m.from] || 'new sessions'}`));
-    b.append(el('i', 'lamp idle'), what);
+    b.append(what);
     if (may) {
       const pick = el('select', 'modelpick');
       pick.setAttribute('aria-label', 'Model for new sessions');
@@ -1491,7 +1491,7 @@ function claudeSection(L) {
     }
     sec.append(b);
   }
-  sec.append(el('p', 'dim note', 'A switch of account moves every running session: each stops once its turn is done and all resume on the new account. A model applies to new sessions, and running ones that did not pick their own switch once free.'));
+  sec.append(el('p', 'dim note', 'A switch of account moves every running session once its turn ends. A model applies to new sessions, and to running ones that did not pick their own.'));
   return sec;
 }
 
@@ -3506,7 +3506,7 @@ function show(view) {
 // The view going away is pinned where it was and slides out while the new
 // one slides in, so both move together for a moment. A timer ends it, not
 // animationend, which a page in the background may never get.
-const SLIDE_MS = 360;
+const SLIDE_MS = 280;
 function slide(out, where, into, way) {
   clearTimeout(slide.timer);
   settle();

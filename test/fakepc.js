@@ -167,7 +167,7 @@ function startSession(path, reply) {
   setTimeout(() => {
     sessions.push({ id, name: `new ${made}`, project: name, phase: 'idle', line: '' });
     screens[id] = [`New session in ${name}`, '> '];
-    broadcast({ t: 'sessions', list: sessions });
+    broadcast({ t: 'sessions', list: sessions, ...claude });
     reply({ t: 'started', project: path, id });
   }, 1500);
 }
@@ -179,6 +179,24 @@ const sessions = [
   { id: 's3', name: 'docs', project: 'horadric.dev', phase: 'idle', line: '', paused: true },
   { id: 's5', name: 'chat', project: 'horadric.portal', phase: 'waiting', line: 'Run a command?', folio: true },
 ];
+// The Claude login and model, as the PC's sessions answer has them.
+const claude = {
+  account: {
+    list: [
+      { id: 'u1:o1', email: 'me@acme.test', plan: 'Team Premium', org: 'Acme', live: true },
+      { id: 'u2:o2', email: 'me@globex.test', plan: 'Max 5x', live: false },
+    ],
+  },
+  model: {
+    value: null,
+    name: 'Opus 5.5',
+    from: 'settings',
+    choices: [
+      { value: 'claude-opus-5-5', name: 'Opus 5.5' },
+      { value: 'claude-sonnet-5-5', name: 'Sonnet 5.5' },
+    ],
+  },
+};
 // What the waiting ones ask, as the PC's `ask` has it.
 const asks = {
   s1: { kind: 'permission', tool: 'Bash', detail: 'npm test', options: [{ label: 'Yes', keys: '1' }, { label: 'Always', keys: '2' }, { label: 'No', keys: '' }] },
@@ -379,7 +397,7 @@ function start() {
     const reply = (obj) => ws.send(R.frame(f.ch, seal(obj, chKey.get(f.ch))));
     if (msg.t === 'hello') {
       reply({ t: 'hello', v: 1, pc: name, vapid: vapidRaw, ...(DISPLAY !== '0' && { display: true }), ...(msg.folio && { folio: 1 }) });
-      reply({ t: 'sessions', list: sessions });
+      reply({ t: 'sessions', list: sessions, ...claude });
       reply({ t: 'projects', list: projects });
     } else if (msg.t === 'watch') {
       watching.set(f.ch, msg.id);
@@ -416,7 +434,7 @@ function start() {
       if (!s) return reply({ t: 'error', text: 'No such session' });
       setTimeout(() => {
         s.paused = false;
-        broadcast({ t: 'sessions', list: sessions });
+        broadcast({ t: 'sessions', list: sessions, ...claude });
         for (const [ch, sid] of watching) if (sid === s.id) sendScreen(ch, sid);
       }, 1000);
     } else if (msg.t === 'folio_sync') {
@@ -431,7 +449,7 @@ function start() {
       reply({ t: 'folio_done', id: msg.id, for: msg.t });
       s.phase = 'working';
       s.line = 'Running the tests';
-      broadcast({ t: 'sessions', list: sessions });
+      broadcast({ t: 'sessions', list: sessions, ...claude });
       folio.push({ type: 'tools', summary: 'Running the tests', state: 'running', failed: 0, more: 0, steps: [{ tool: 'Bash', tag: null, line: 'node --test test/relay.test.js', meta: '', pills: [], state: 'running', out: null, lane: null }] });
       folioTo(s.id);
       setTimeout(() => {
@@ -443,7 +461,7 @@ function start() {
         folio.push({ type: 'reply', md: 'All **42** tests pass now. A phone stays paired while its PC restarts.' }, { type: 'footer', line: 'Done in 1m 12s', ending: 'done', ms: 72000, at: Date.now() });
         s.phase = 'idle';
         s.line = 'Done';
-        broadcast({ t: 'sessions', list: sessions });
+        broadcast({ t: 'sessions', list: sessions, ...claude });
         folioTo(s.id);
       }, 4000);
     } else if (msg.t === 'changes') {
@@ -468,12 +486,12 @@ function start() {
       const s = sessions.find((x) => x.id === msg.id);
       if (!s) return reply({ t: 'error', text: 'That session is gone.' });
       s.name = String(msg.name || '').trim() || `claude ${s.id}`;
-      broadcast({ t: 'sessions', list: sessions });
+      broadcast({ t: 'sessions', list: sessions, ...claude });
     } else if (msg.t === 'stop') {
       const at = sessions.findIndex((x) => x.id === msg.id);
       if (at < 0) return reply({ t: 'error', text: 'That session is gone.' });
       sessions.splice(at, 1);
-      broadcast({ t: 'sessions', list: sessions });
+      broadcast({ t: 'sessions', list: sessions, ...claude });
     } else if (msg.t === 'reply') {
       const s = sessions.find((x) => x.id === msg.id);
       const text = s && s.id !== 's3' ? `Done with ${s.name}.\n\nAll 42 tests pass. Want me to ship it?` : null;
@@ -499,7 +517,7 @@ function start() {
         setTimeout(() => {
           asked.phase = 'working';
           delete asked.ask;
-          broadcast({ t: 'sessions', list: sessions });
+          broadcast({ t: 'sessions', list: sessions, ...claude });
         }, 1500);
       }
       const shown = JSON.stringify(msg.data);
@@ -568,7 +586,7 @@ setInterval(() => {
 // Phases change now and then, as on a real PC.
 setInterval(() => {
   sessions[1].phase = sessions[1].phase === 'working' ? 'waiting' : 'working';
-  broadcast({ t: 'sessions', list: sessions });
+  broadcast({ t: 'sessions', list: sessions, ...claude });
 }, 5000).unref();
 
 // A push every 20 seconds while a phone is subscribed, to try its
