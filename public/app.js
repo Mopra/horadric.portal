@@ -3429,7 +3429,7 @@ function show(view) {
 // The view going away is pinned where it was and slides out while the new
 // one slides in, so both move together for a moment. A timer ends it, not
 // animationend, which a page in the background may never get.
-const SLIDE_MS = 240;
+const SLIDE_MS = 360;
 function slide(out, where, into, way) {
   clearTimeout(slide.timer);
   settle();

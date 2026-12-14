@@ -4,6 +4,8 @@
 // and makes projects, adds quests, takes photos, renames and stops
 // sessions, answers their last reply, echoes what the phone types into
 // the watched session's screen, and streams output into the working one.
+// Its session "chat" is a Folio, served as blocks to a page that says it
+// draws them, with a request waiting that the phone can answer.
 // It shows its screen as test/display.h264 on a loop; FAKE_DISPLAY=0
 // offers no screen, and FAKE_DISPLAY=off offers one but answers "off".
 // With FAKE_TOKEN (test/fakerelay.js takes "fake:user_fake") it dials
@@ -175,6 +177,7 @@ const sessions = [
   { id: 's2', name: 'ui', project: 'horadric.dev', phase: 'working', line: 'Editing app.rs' },
   { id: 's4', name: 'pick', project: 'horadric.dev', phase: 'waiting', line: 'Question' },
   { id: 's3', name: 'docs', project: 'horadric.dev', phase: 'idle', line: '', paused: true },
+  { id: 's5', name: 'chat', project: 'horadric.portal', phase: 'waiting', line: 'Run a command?', folio: true },
 ];
 // What the waiting ones ask, as the PC's `ask` has it.
 const asks = {
@@ -187,6 +190,56 @@ for (const s of sessions) {
   screens[s.id] = [`Session ${s.name}`, ''.padEnd(100, '-'), ...Array.from({ length: 40 }, (_, i) => `line ${i} of ${s.name}`), '> '];
 }
 const watching = new Map();
+
+// The Folio of s5, as docs/PORTAL.md's blocks have it.
+const folio = [
+  { type: 'prompt', text: 'The relay drops a phone when its PC restarts. Find out why and fix it.' },
+  { type: 'thinking', line: 'Thought for 6s', text: 'The PC reconnects with the same id, so the relay should keep the phone channel. Look at how relay.js clears channels on close.' },
+  {
+    type: 'tools', summary: 'Read 3 files, searched 2 patterns', state: 'done', failed: 0, more: 0,
+    steps: [
+      { tool: 'Read', tag: null, line: 'relay.js', meta: '412 lines', pills: [], state: 'done', out: null, lane: null },
+      { tool: 'Grep', tag: null, line: 'onclose in server.js', meta: '4 matches', pills: [], state: 'done', out: null, lane: null },
+      { tool: 'Task', tag: null, line: 'Explore how channels are kept', meta: '', pills: [], state: 'done', out: null, lane: { agent: 'Explore', steps: 9, working: false, progress: '' } },
+    ],
+  },
+  {
+    type: 'reply',
+    md: [
+      '## Found it',
+      '',
+      'When the PC socket closes, `server.js` drops **every** channel that PC had, phones included. A PC that comes back a second later finds its phones gone.',
+      '',
+      'The fix keeps them for a grace period:',
+      '',
+      '1. Mark the PC as away instead of dropping its channels.',
+      '2. Give it 30 seconds to come back.',
+      '3. Only then close the phones.',
+      '',
+      '```js',
+      'const GRACE_MS = 30_000;',
+      'setTimeout(() => dropPc(id), GRACE_MS);',
+      '```',
+    ].join('\n'),
+  },
+  {
+    type: 'tools', summary: 'Edited server.js, ran the tests', state: 'done', failed: 1, more: 0,
+    steps: [
+      { tool: 'Edit', tag: null, line: 'server.js', meta: '+14 -3', pills: [], state: 'done', out: null, lane: null },
+      { tool: 'Bash', tag: null, line: 'npm test', meta: '2.1s', pills: [{ text: 'exit 1', error: true }], state: 'failed', out: 'not ok 7 keeps a phone over a PC restart\n  expected 1, got 0', lane: null },
+    ],
+  },
+  { type: 'ask', req: 'r1', tool: 'Bash', title: 'Run a command?', summary: 'Run the relay tests again with the timer faked', shown: 'node --test test/relay.test.js', always: true, state: 'waiting' },
+];
+let folioSeq = 0;
+function folioMessage(id, ch, all) {
+  const s = sessions.find((x) => x.id === id);
+  const busy = s.phase === 'working';
+  return { t: 'folio', id, seq: ++folioSeq, len: folio.length, first: 0, blocks: all ? folio.map((b, i) => ({ i, ...b })) : [], busy, status: busy ? 'requesting' : null, model: 'claude-opus-4-7', mode: 'default', todos: [], context: { used: 81234, limit: 200000 }, queued: [] };
+}
+function folioTo(id) {
+  for (const [ch, sid] of watching) if (sid === id) ws.send(R.frame(ch, seal(folioMessage(id, ch, true), chKey.get(ch))));
+}
 
 // What each session changed, as 0.24's changes and diff answers have it.
 const changed = {
@@ -325,13 +378,17 @@ function start() {
     if (!String(msg.t).startsWith('display')) console.log('ch', f.ch, msg);
     const reply = (obj) => ws.send(R.frame(f.ch, seal(obj, chKey.get(f.ch))));
     if (msg.t === 'hello') {
-      reply({ t: 'hello', v: 1, pc: name, vapid: vapidRaw, ...(DISPLAY !== '0' && { display: true }) });
+      reply({ t: 'hello', v: 1, pc: name, vapid: vapidRaw, ...(DISPLAY !== '0' && { display: true }), ...(msg.folio && { folio: 1 }) });
       reply({ t: 'sessions', list: sessions });
       reply({ t: 'projects', list: projects });
     } else if (msg.t === 'watch') {
       watching.set(f.ch, msg.id);
       const s = sessions.find((x) => x.id === msg.id);
       if (s && s.paused) return reply({ t: 'error', text: `${s.name} is paused` });
+      if (s && s.folio) {
+        folioSeq = 0;
+        return reply(folioMessage(s.id, f.ch, true));
+      }
       sendScreen(f.ch, msg.id);
     } else if (msg.t === 'start') {
       if (!projects.some((x) => x.path === msg.project) && !known(msg.project)) {
@@ -362,6 +419,33 @@ function start() {
         broadcast({ t: 'sessions', list: sessions });
         for (const [ch, sid] of watching) if (sid === s.id) sendScreen(ch, sid);
       }, 1000);
+    } else if (msg.t === 'folio_sync') {
+      folioSeq = 0;
+      reply(folioMessage(msg.id, f.ch, true));
+    } else if (msg.t === 'folio_answer' || msg.t === 'folio_send') {
+      const s = sessions.find((x) => x.id === msg.id);
+      if (!s) return reply({ t: 'error', text: 'No such session' });
+      const ask = folio.find((b) => b.type === 'ask' && b.state === 'waiting');
+      if (msg.t === 'folio_answer' && ask) ask.state = msg.reply === 'deny' ? 'denied' : 'allowed';
+      if (msg.t === 'folio_send') folio.push({ type: 'prompt', text: String(msg.text || '') });
+      reply({ t: 'folio_done', id: msg.id, for: msg.t });
+      s.phase = 'working';
+      s.line = 'Running the tests';
+      broadcast({ t: 'sessions', list: sessions });
+      folio.push({ type: 'tools', summary: 'Running the tests', state: 'running', failed: 0, more: 0, steps: [{ tool: 'Bash', tag: null, line: 'node --test test/relay.test.js', meta: '', pills: [], state: 'running', out: null, lane: null }] });
+      folioTo(s.id);
+      setTimeout(() => {
+        const run = folio[folio.length - 1];
+        run.state = 'done';
+        run.summary = 'Ran the tests';
+        run.steps[0].state = 'done';
+        run.steps[0].meta = '1.4s';
+        folio.push({ type: 'reply', md: 'All **42** tests pass now. A phone stays paired while its PC restarts.' }, { type: 'footer', line: 'Done in 1m 12s', ending: 'done', ms: 72000, at: Date.now() });
+        s.phase = 'idle';
+        s.line = 'Done';
+        broadcast({ t: 'sessions', list: sessions });
+        folioTo(s.id);
+      }, 4000);
     } else if (msg.t === 'changes') {
       reply({ t: 'changes', id: msg.id, files: changed[msg.id] || [] });
     } else if (msg.t === 'diff') {

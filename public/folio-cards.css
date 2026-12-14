@@ -6,17 +6,34 @@
 .fc-card * { box-sizing: border-box; }
 .fc-card {
   margin: 8px 0;
-  padding: 14px;
-  border-radius: 12px;
+  padding: 16px;
+  border-radius: 24px;
   background: var(--hd-surface);
-  border: 1px solid var(--hd-bevel-light);
+  border: 0.5px solid var(--hd-key-side);
   color: var(--hd-text);
   font: 15px/1.5 var(--hd-ui);
   overflow-wrap: anywhere;
 }
-.fc-card.fc-waiting { border-color: var(--hd-waiting); }
+/* The moment it needs the human: said in amber words over the card, with
+   the rune for need, as the list's cards say it. */
+.fc-card.fc-waiting { border-color: color-mix(in srgb, var(--hd-waiting) 60%, transparent); }
+.fc-card.fc-waiting::before {
+  content: "needs you";
+  display: block;
+  margin-bottom: 10px;
+  padding-left: 16px;
+  font: 400 11px/14px var(--hd-brand, ui-monospace, monospace);
+  letter-spacing: 0.14em;
+  color: var(--hd-waiting);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14' fill='none' stroke='%23ffb224' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M5 1.5v11M2.4 4.6l5.2 4'/%3E%3C/svg%3E") left center / 8px 12px no-repeat;
+}
+@media (prefers-color-scheme: light) {
+  .fc-card.fc-waiting::before {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 14' fill='none' stroke='%23b56c00' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M5 1.5v11M2.4 4.6l5.2 4'/%3E%3C/svg%3E");
+  }
+}
 
-.fc-title { font-weight: 600; font-size: 16px; color: var(--hd-text); margin-bottom: 6px; }
+.fc-title { font-weight: 650; font-size: 18px; line-height: 1.3; letter-spacing: -0.01em; color: var(--hd-text); margin-bottom: 6px; }
 .fc-summary { color: var(--hd-dim); margin-bottom: 8px; }
 .fc-asked { color: var(--hd-dim); margin-bottom: 4px; }
 .fc-note { color: var(--hd-legend); font-size: 13px; margin-top: 8px; }
@@ -25,8 +42,8 @@
 .fc-shown,
 .fc-preview {
   margin: 0 0 8px;
-  padding: 8px 10px;
-  border-radius: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
   background: var(--hd-well);
   color: var(--hd-read);
   font: 13px/1.45 var(--hd-mono);
@@ -56,16 +73,16 @@
 }
 .fc-btn {
   flex: 1 1 auto;
-  min-height: 44px;
-  padding: 0 16px;
-  border-radius: 8px;
-  border: 1px solid var(--hd-dim);
-  background: transparent;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 0.5px solid var(--hd-key-side);
+  background: var(--hd-hover);
   color: var(--hd-text);
   font: 600 15px var(--hd-ui);
 }
 .fc-btn.fc-primary { background: var(--hd-text); border-color: var(--hd-text); color: var(--hd-plate); }
-.fc-btn:active:not(:disabled) { background: var(--hd-hover); }
+.fc-btn:active:not(:disabled) { transform: scale(0.96); transition-duration: 0.08s; }
 .fc-btn.fc-primary:active:not(:disabled) { background: var(--hd-read); }
 .fc-btn:disabled { opacity: 0.4; cursor: default; }
 .fc-btn:focus-visible,
@@ -77,9 +94,9 @@
   width: 100%;
   min-height: 44px;
   margin-top: 8px;
-  padding: 10px;
-  border-radius: 8px;
-  border: 1px solid var(--hd-bevel-light);
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 0.5px solid var(--hd-key-side);
   background: var(--hd-well);
   color: var(--hd-text);
   font: 16px/1.4 var(--hd-ui); /* 16px keeps iOS from zooming in */
@@ -92,8 +109,8 @@
 .fc-q + .fc-q { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hd-bevel-light); }
 .fc-qhead { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .fc-chip {
-  padding: 2px 8px;
-  border-radius: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
   color: var(--hd-dim);
@@ -106,10 +123,10 @@
 .fc-opt {
   display: block;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--hd-bevel-light);
+  min-height: 48px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 0.5px solid var(--hd-key-side);
   background: var(--hd-press);
   color: var(--hd-text);
   font: 15px/1.4 var(--hd-ui);
@@ -133,10 +150,10 @@
 .fc-badge {
   flex: none;
   padding: 1px 8px;
-  border-radius: 6px;
+  border-radius: 999px;
   font-size: 12px;
   color: var(--hd-done);
-  border: 1px solid var(--hd-done);
+  border: 0.5px solid var(--hd-done);
 }
 .fc-desc { display: block; margin: 3px 0 0 28px; color: var(--hd-dim); font-size: 13px; }
 .fc-opt .fc-preview { margin-left: 28px; }

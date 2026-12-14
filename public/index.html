@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#141518">
+<meta name="theme-color" content="#050608" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f2f0eb" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -12,6 +13,7 @@
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="icon" href="/icon-256.png">
 <link rel="apple-touch-icon" href="/icon.png">
+<link rel="preload" href="/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/style.css">
 <link rel="stylesheet" href="/folio.css">
 <link rel="stylesheet" href="/folio-cards.css">
@@ -20,24 +22,29 @@
    drawn inside them is folio.css's and folio-cards.css's. */
 #folio { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 #folio[hidden], #fthumbs[hidden], #stop[hidden] { display: none; }
-#fthumbs { display: flex; gap: 8px; padding: 8px 12px 0; overflow-x: auto; }
-.fthumb { position: relative; flex: none; width: 56px; height: 56px; border-radius: 8px; overflow: hidden; background: var(--hd-well); }
+#fthumbs { display: flex; gap: 8px; padding: 0 16px 8px; overflow-x: auto; }
+.fthumb { position: relative; flex: none; width: 60px; height: 60px; border-radius: 16px; overflow: hidden; background: var(--hd-well); border: 0.5px solid var(--hd-glass-edge); }
 .fthumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.fthumbx { position: absolute; top: 2px; right: 2px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--hd-cast); color: var(--hd-text); font-size: 15px; line-height: 22px; }
-#send #stop { color: var(--hd-error); }
+.fthumbx { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 15px; line-height: 22px; }
 </style>
 </head>
 <body>
 <header id="bar">
-  <button id="back" class="icon" hidden aria-label="Back">&#8249;</button>
+  <button id="back" class="icon" hidden aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+  <img id="mark" src="/stone.webp" alt="" width="30" height="30">
   <div id="title">Horadric</div>
   <span id="status" class="status"><i class="lamp"></i><span>Starting</span></span>
 </header>
 <nav id="tabs" role="tablist" aria-label="Computers" hidden></nav>
 
 <main id="unpaired" class="view" hidden>
-  <h1>Town Portal</h1>
-  <p>Reach the agents on your PC from here.</p>
+  <div class="hero">
+    <div class="drift" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <img class="stone" src="/stone.webp" alt="" width="148" height="148">
+    <p class="eyebrow">town portal</p>
+    <h1>Your sessions, in your pocket.</h1>
+    <p class="lead">Reach the agents on your PC from here.</p>
+  </div>
   <ol>
     <li>On the PC, run <code>horadric portal</code>.</li>
     <li>Scan the code it shows with this phone, or open the link it prints.</li>
@@ -54,7 +61,10 @@
 </main>
 
 <main id="asking" class="view" hidden>
-  <h1>Town Portal</h1>
+  <div class="hero">
+    <img class="stone" src="/stone.webp" alt="" width="148" height="148">
+    <p class="eyebrow">town portal</p>
+  </div>
   <p id="askwho" class="dim"></p>
   <p id="asktext"></p>
   <div id="askmachines"></div>
@@ -150,8 +160,8 @@
     <button type="button" id="attach" class="clip" aria-label="Attach a photo"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg></button>
     <input id="photo" type="file" accept="image/*" hidden>
     <textarea id="text" rows="1" placeholder="Message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"></textarea>
-    <button type="button" id="stop" hidden>Stop</button>
-    <button type="submit">Send</button>
+    <button type="button" id="stop" hidden aria-label="Stop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h8v8H8z" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+    <button type="submit" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
   </form>
 </main>
 

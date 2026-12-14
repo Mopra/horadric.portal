@@ -1,6 +1,6 @@
-/* A Folio's transcript on the phone (folio.js), drawn as the desktop Folio
-   draws it: one reading column, the human's turns on a plate to the right,
-   Claude's words as plain prose, tool runs folded to one quiet line. The
+/* A Folio's transcript on the phone (folio.js), as a phone's chat reads:
+   one reading column, the human's turns in a bubble to the right, Claude's
+   words as plain prose, tool runs folded into one small card. The
    cards (ask, question, plan) are folio-cards.css's. Only the --hd-*
    tokens, so the project's accent and the desktop's look come through. */
 
@@ -12,18 +12,20 @@
   overscroll-behavior: contain;
   background: var(--hd-plate);
   color: var(--hd-read);
-  font: 15px/1.5 var(--hd-ui);
+  font: 16px/1.6 var(--hd-ui);
 }
 
 .fo-col {
   max-width: 680px;
   margin: 0 auto;
-  padding: 18px 16px 24px;
+  padding: 20px 18px 24px;
 }
 
 .fo-more {
   text-align: center;
-  font-size: 13px;
+  font: 400 11px/1.4 var(--hd-brand);
+  letter-spacing: 0.14em;
+  text-transform: lowercase;
   color: var(--hd-legend);
   padding: 4px 0 14px;
   cursor: pointer;
@@ -31,7 +33,7 @@
 
 .fo-block {
   position: relative;
-  margin-top: 18px;
+  margin-top: 20px;
   min-width: 0;
 }
 .fo-block:first-child { margin-top: 0; }
@@ -61,12 +63,12 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 28px;
+  min-height: 32px;
   color: var(--hd-dim);
   font-size: 14px;
 }
-.fo-fold { cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; }
-.fo-fold:active { background: var(--hd-press); }
+.fo-fold { cursor: pointer; -webkit-tap-highlight-color: transparent; user-select: none; border-radius: 10px; }
+.fo-fold:active { background: var(--hd-hover); }
 .fo-row-text {
   flex: 1;
   min-width: 0;
@@ -84,32 +86,25 @@
   flex: none;
   width: 14px;
   text-align: center;
-  font-size: 12px;
+  font-size: 11px;
   color: var(--hd-legend);
 }
 
-/* The human's turn: a dark plate to the right with its mark. */
+/* The human's turn: a bubble to the right, tinted with the project. */
 .fo-prompt { display: flex; justify-content: flex-end; }
 .fo-prompt .fo-cut { position: absolute; right: 0; bottom: -20px; }
 .fo-plate {
   display: flex;
-  gap: 10px;
-  max-width: 86%;
-  padding: 12px 16px 12px 14px;
-  border-radius: 2px;
-  background: var(--hd-plate-low);
-  box-shadow: inset 0 3px 4px var(--hd-hollow-shade), inset 0 -1px 0 var(--hd-bevel-light);
+  max-width: 84%;
+  padding: 10px 16px;
+  border-radius: 22px 22px 6px 22px;
+  background: color-mix(in srgb, var(--hd-accent) 16%, var(--hd-surface));
+  border: 0.5px solid color-mix(in srgb, var(--hd-accent) 22%, transparent);
 }
-.fo-plate-mark {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  margin-top: 8px;
-  transform: rotate(45deg);
-  border: 1.5px solid var(--hd-accent-dim);
-}
+.fo-plate-mark { display: none; }
 .fo-plate-text {
   min-width: 0;
+  line-height: 1.45;
   color: var(--hd-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -124,10 +119,10 @@
 }
 .fo-thumb {
   display: block;
-  max-width: 120px;
-  max-height: 120px;
-  border-radius: 6px;
-  box-shadow: 0 0 0 1px var(--hd-bevel-light);
+  max-width: 132px;
+  max-height: 132px;
+  border-radius: 16px;
+  box-shadow: 0 0 0 0.5px var(--hd-bevel-light);
 }
 .fo-thumb-none {
   width: 96px;
@@ -147,14 +142,15 @@
 .fo-md > :last-child { margin-bottom: 0; }
 .fo-p { margin: 0 0 14px; }
 .fo-h {
-  margin: 20px 0 8px;
+  margin: 24px 0 8px;
   color: var(--hd-text);
-  font-weight: 600;
-  line-height: 1.3;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.015em;
 }
-h2.fo-h { font-size: 19px; }
-h3.fo-h { font-size: 17px; }
-h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
+h2.fo-h { font-size: 22px; }
+h3.fo-h { font-size: 18px; }
+h4.fo-h, h5.fo-h, h6.fo-h { font-size: 16px; }
 .fo-md strong { color: var(--hd-text); font-weight: 600; }
 .fo-strike { color: var(--hd-dim); }
 .fo-link {
@@ -192,18 +188,20 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
 }
 .fo-code {
   margin: 0 0 14px;
-  border-radius: 6px;
+  border-radius: 16px;
   background: var(--hd-well);
-  box-shadow: inset 0 0 0 1px var(--hd-engrave-light);
+  box-shadow: inset 0 0 0 0.5px var(--hd-engrave-light);
 }
 .fo-code-lang {
-  padding: 6px 12px 0;
-  font: 11px var(--hd-ui);
+  padding: 10px 14px 0;
+  font: 400 10.5px var(--hd-brand);
+  letter-spacing: 0.12em;
+  text-transform: lowercase;
   color: var(--hd-legend);
 }
 .fo-pre {
   margin: 0;
-  padding: 8px 12px 10px;
+  padding: 8px 14px 12px;
   overflow-x: auto;
   font: 13px/1.45 var(--hd-mono);
   color: var(--hd-code);
@@ -239,7 +237,14 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
   font-size: 14px;
 }
 
-/* A run of tools and its steps. */
+/* A run of tools and its steps: one small card, folded by default. */
+.fo-tools {
+  padding: 4px 8px;
+  border-radius: 18px;
+  background: var(--hd-surface);
+  border: 0.5px solid var(--hd-key-side);
+}
+.fo-tools > .fo-row { padding: 0 4px; }
 .fo-run-icon.fo-live { color: var(--hd-accent); }
 .fo-run-icon.fo-bad { color: var(--hd-error); }
 .fo-steps { margin-top: 2px; }
@@ -310,7 +315,7 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
 .fo-out {
   margin: 2px 0 6px 24px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: 12px;
   background: var(--hd-well);
   overflow-x: auto;
   font: 12px/1.45 var(--hd-mono);
@@ -352,32 +357,52 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
 }
 .fo-lane-line.fo-nest { padding-left: 24px; }
 
-/* What runs: a small still mark in the accent. Runes come later. */
-.fo-live-mark {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  transform: rotate(45deg);
-  background: var(--hd-accent);
-}
+/* What runs: a small rune being carved, as style.css draws the lamps. */
+.fo-live-mark { position: relative; flex: none; display: inline-block; }
+/* While a turn runs: three runes cut one after another, and its words. */
 .fo-busy {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 18px;
+  gap: 12px;
+  margin-top: 20px;
   min-height: 24px;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--hd-dim);
 }
 .fo-busy[hidden] { display: none; }
 .fo-busy-mark {
+  position: relative;
   flex: none;
-  width: 8px;
-  height: 8px;
-  margin-left: 4px;
-  transform: rotate(45deg);
-  border: 1.5px solid var(--hd-accent);
-  background: var(--hd-accent-faint);
+  width: 34px;
+  height: 14px;
+  margin-left: 2px;
+  color: var(--hd-accent);
+}
+.fo-busy-mark::before,
+.fo-busy-mark::after,
+.fo-busy-text::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 10px;
+  height: 14px;
+  background: currentColor;
+  -webkit-mask: var(--rune-sowilo) center / contain no-repeat;
+  mask: var(--rune-sowilo) center / contain no-repeat;
+  animation: fo-cut 2.1s var(--hd-spring, ease-out) infinite backwards;
+}
+.fo-busy-mark::before { left: 0; }
+.fo-busy-mark::after { left: 12px; -webkit-mask-image: var(--rune-ansuz); mask-image: var(--rune-ansuz); animation-delay: 0.35s; }
+.fo-busy-text { position: relative; }
+.fo-busy-text::before { top: 50%; margin-top: -7px; left: -22px; color: var(--hd-accent); -webkit-mask-image: var(--rune-kenaz); mask-image: var(--rune-kenaz); animation-delay: 0.7s; }
+@keyframes fo-cut {
+  0% { clip-path: inset(100% 0 0 0); opacity: 0.9; }
+  25% { clip-path: inset(0 0 0 0); opacity: 0.9; }
+  70% { clip-path: inset(0 0 0 0); opacity: 0.9; }
+  90%, 100% { clip-path: inset(0 0 0 0); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fo-busy-mark::before, .fo-busy-mark::after, .fo-busy-text::before { animation: none; clip-path: none; opacity: 0.9; }
 }
 
 /* A turn's end, and the short rule under it in the project's colour. */
@@ -446,8 +471,8 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
 
 /* What waits, only when the cards did not load. */
 .fo-cardless {
-  padding: 10px 12px;
-  border-radius: 6px;
+  padding: 12px 14px;
+  border-radius: 18px;
   background: var(--hd-surface);
   box-shadow: inset 0 0 0 1px var(--hd-waiting);
 }
@@ -456,8 +481,8 @@ h4.fo-h, h5.fo-h, h6.fo-h { font-size: 15px; }
 /* What the PC refused that no card shows. */
 .fo-note {
   margin-top: 12px;
-  padding: 8px 12px;
-  border-radius: 6px;
+  padding: 10px 14px;
+  border-radius: 16px;
   font-size: 13px;
   color: var(--hd-error);
   background: var(--hd-surface);
