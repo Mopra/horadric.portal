@@ -180,6 +180,8 @@ function newLink(pc) {
     greeted: false, // the PC answered this connection's hello
     s: null, // this connection's id from the PC's hello, sent back on every message
     n: 0, // the count on the last message sent
+    inq: Promise.resolve(), // the frames from the PC, handled in the order they came
+    outq: Promise.resolve(), // the messages to the PC, sent in the order of n
     answered: null, // the timer that gives up on a PC that never answers hello
     heard: 0, // when the relay last said anything, ms
     backoff: 1000,
@@ -368,21 +370,30 @@ async function connect(L) {
       }
       return;
     }
-    let msg;
-    try {
-      msg = await open(L.key, ev.data);
-    } catch {
-      if (!L.alt) return;
-      try {
-        msg = await open(L.alt, ev.data);
-      } catch {
-        return;
+    // Frames are opened side by side but handled one after another in
+    // the order they came: a voice stop handled before the frames ahead
+    // of it would let them play after it.
+    const key = L.key;
+    const opening = open(key, ev.data).catch(() => null);
+    const turn = L.inq.then(async () => {
+      let msg = await opening;
+      if (!msg) {
+        // An earlier frame may have switched the keys meanwhile, so the
+        // retry uses whichever is in use now as well as the other one.
+        if (L.key !== key) msg = await open(L.key, ev.data).catch(() => null);
+        if (!msg && L.alt && L.alt !== key) {
+          msg = await open(L.alt, ev.data).catch(() => null);
+          if (!msg) return;
+          // The PC sealed with the other key, so it has switched: follow.
+          [L.key, L.alt] = [L.alt, L.key];
+          if (L.upgrade) upgraded(L);
+        }
+        if (!msg) return;
       }
-      // The PC sealed with the other key, so it has switched: follow.
-      [L.key, L.alt] = [L.alt, L.key];
-      if (L.upgrade) upgraded(L);
-    }
-    onMessage(L, msg);
+      if (L.ws === ws) onMessage(L, msg);
+    });
+    L.inq = turn.catch(() => {});
+    return turn;
   };
   ws.onclose = () => {
     if (L.ws !== ws) return;
@@ -467,8 +478,16 @@ async function send(obj, L = here()) {
   const ws = L && L.ws;
   if (!ws || ws.readyState !== 1 || !L.key) return false;
   if (L.s && obj.t !== 'hello' && obj.t !== 'pair') obj = { ...obj, s: L.s, n: ++L.n };
-  ws.send(await seal(L.key, obj));
-  return true;
+  // Sealed side by side, sent in the order of n: the PC drops anything
+  // whose n is below one it has seen, so a big frame sealed slowly must
+  // not let a later message overtake it.
+  const sealing = seal(L.key, obj);
+  const turn = L.outq.then(() => sealing).then((buf) => {
+    ws.send(buf);
+    return true;
+  });
+  L.outq = turn.catch(() => {});
+  return turn;
 }
 
 // A note from one PC names it when there are several.

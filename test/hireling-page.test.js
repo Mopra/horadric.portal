@@ -16,6 +16,7 @@ function audio() {
       seen.ctx.push(this);
     }
     resume() {
+      seen.resumed = (seen.resumed || 0) + 1;
       return Promise.resolve();
     }
     close() {
@@ -62,17 +63,17 @@ function audio() {
   return { seen, track, globals: { AudioContext, AudioWorkletNode, navigator } };
 }
 
-async function phone(hello = { hireling: true }) {
+async function phone(hello = { hireling: true }, more = {}) {
   const a = audio();
-  const p = openPage({ globals: a.globals });
+  const p = openPage({ globals: { ...a.globals, ...more } });
   await p.pc.greet(hello);
   await p.pc.say({ t: 'sessions', list: [] });
   return { ...p, ...a };
 }
 
 // Opened, with the microphone running.
-async function talking() {
-  const p = await phone();
+async function talking(more) {
+  const p = await phone(undefined, more);
   p.$('horb').click();
   await p.pc.next('hireling_open');
   await p.until(() => p.seen.nodes[0] && p.seen.nodes[0].port.onmessage, 'the microphone');
@@ -135,6 +136,10 @@ test('the mic switch, hush, stop, typing and an answer each tell the PC', async 
   p.$('hsay').requestSubmit();
   assert.strictEqual((await p.pc.next('hireling_say')).text, 'open the quest log');
   assert.strictEqual(p.$('hsaytext').value, '');
+  // The PC echoes what was typed as heard, and only that shows it.
+  assert.strictEqual(p.$('hlines').children.length, 0);
+  await p.pc.say({ t: 'hireling_heard', text: 'open the quest log', final: true });
+  assert.deepStrictEqual(p.$('hlines').children.map((n) => n.textContent), ['open the quest log']);
 
   await p.pc.say({ t: 'hireling_ask', id: 'q7', text: 'Close the browser tab?' });
   await p.pc.say({ t: 'hireling_state', state: 'asking', locked: false });
@@ -237,4 +242,76 @@ test('a short voice that ends plays without waiting for a full buffer', async ()
   await p.pc.say({ t: 'hireling_voice_end' });
   assert.strictEqual(p.seen.sources.length, 1);
   assert.ok(!p.seen.sources[0].stopped, 'it drains, not cut');
+});
+
+test('a new hello starts the voice afresh, as the PC counts from 0 again', async () => {
+  const p = await talking();
+  for (const s of [0, 1, 2]) await p.pc.say(voice(s, 100 + s));
+  assert.strictEqual(p.seen.sources.length, 3);
+  await p.pc.say({ t: 'hello', v: 2, pc: 'vps', s: 'c1b', hireling: true });
+  await p.pc.next('hireling_open', 2);
+  assert.ok(p.seen.sources.every((s) => s.stopped));
+  for (const s of [0, 1, 2]) await p.pc.say(voice(s, 200 + s));
+  assert.strictEqual(p.seen.sources.length, 6, 'the new voice from its first frame');
+  assert.deepStrictEqual(p.seen.sources.slice(3).map((s) => Math.round(s.buffer.getChannelData(0)[0] * 0x8000)), [200, 201, 202]);
+});
+
+test('the context is started again once the microphone runs, and after iOS interrupts it', async () => {
+  const p = await talking();
+  const ctx = p.seen.ctx[0];
+  assert.strictEqual(p.seen.resumed, 2, 'in the tap and once the microphone runs');
+  ctx.state = 'interrupted';
+  ctx.onstatechange();
+  assert.strictEqual(p.seen.resumed, 3);
+  ctx.state = 'running';
+  ctx.onstatechange();
+  assert.strictEqual(p.seen.resumed, 3);
+});
+
+// Web Crypto whose next open or seal can be held back, to make a frame
+// that came first finish last.
+function slowCrypto() {
+  const real = require('crypto').webcrypto;
+  const hold = { decrypt: 0, encrypt: 0 };
+  const later = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const subtle = {
+    importKey: (...a) => real.subtle.importKey(...a),
+    async decrypt(...a) {
+      const ms = hold.decrypt;
+      hold.decrypt = 0;
+      const out = await real.subtle.decrypt(...a);
+      if (ms) await later(ms);
+      return out;
+    },
+    async encrypt(...a) {
+      const ms = hold.encrypt;
+      hold.encrypt = 0;
+      const out = await real.subtle.encrypt(...a);
+      if (ms) await later(ms);
+      return out;
+    },
+  };
+  return { hold, crypto: { subtle, getRandomValues: (b) => real.getRandomValues(b) } };
+}
+
+test('frames from the PC are handled in the order they came, however long each takes to open', async () => {
+  const c = slowCrypto();
+  const p = await talking({ crypto: c.crypto });
+  c.hold.decrypt = 30;
+  // Not awaited one by one: the voice and its stop are in flight together.
+  await Promise.all([p.pc.say(voice(0, 1)), p.pc.say(voice(1, 2)), p.pc.say(voice(2, 3)), p.pc.say({ t: 'hireling_voice_stop' })]);
+  assert.strictEqual(p.seen.sources.length, 3);
+  assert.ok(p.seen.sources.every((s) => s.stopped), 'the stop came last, so nothing plays on');
+});
+
+test('messages go to the PC in the order of their count, however long each takes to seal', async () => {
+  const c = slowCrypto();
+  const p = await talking({ crypto: c.crypto });
+  c.hold.encrypt = 30;
+  p.seen.nodes[0].port.onmessage({ data: new Int16Array(640).buffer });
+  p.$('horb').click();
+  await p.pc.next('hireling_close');
+  const ns = p.pc.got().filter((m) => m.n).map((m) => m.n);
+  assert.deepStrictEqual(ns, [...ns].sort((a, b) => a - b));
+  assert.deepStrictEqual(p.pc.got().slice(-2).map((m) => m.t), ['hireling_audio', 'hireling_close']);
 });

@@ -50,10 +50,18 @@ if (typeof registerProcessor === 'function') {
     class extends AudioWorkletProcessor {
       constructor() {
         super();
-        // `sampleRate` is the worklet scope's own: the context's rate.
+        // `sampleRate` is the worklet scope's own: the context's rate,
+        // which the microphone's stream is converted to before it comes here.
         this.down = new Downsampler(sampleRate);
+        this.rate = sampleRate;
       }
       process(inputs) {
+        // Read again on every block, as iOS may move the rate under a
+        // context once the microphone is open.
+        if (sampleRate !== this.rate) {
+          this.down = new Downsampler(sampleRate);
+          this.rate = sampleRate;
+        }
         const ch = inputs[0] && inputs[0][0];
         if (ch) for (const f of this.down.push(ch)) this.port.postMessage(f.buffer, [f.buffer]);
         return true;

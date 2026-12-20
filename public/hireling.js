@@ -268,14 +268,28 @@
       const AC = window.AudioContext || window.webkitAudioContext;
       try {
         ctx = AC ? new AC() : null;
-        if (ctx && typeof ctx.resume === 'function') ctx.resume().catch(() => {});
+        wake(ctx);
       } catch {
         ctx = null;
       }
-      hs = { L, ctx, player: ctx ? new Player(ctx) : null, state: 'opening', locked: false, micOn: false, stream: null, node: null, src: null, seq: 0, lines: [], heard: '', ask: null };
+      const my = { L, ctx, player: ctx ? new Player(ctx) : null, state: 'opening', locked: false, micOn: false, stream: null, node: null, src: null, seq: 0, lines: [], heard: '', ask: null };
+      hs = my;
+      // iOS interrupts the context when the microphone opens, a call comes
+      // in or another app takes the audio, and does not start it again.
+      if (ctx) {
+        ctx.onstatechange = () => {
+          if (hs === my && document.visibilityState !== 'hidden' && (ctx.state === 'interrupted' || ctx.state === 'suspended')) wake(ctx);
+        };
+      }
       env.send({ t: 'hireling_open' }, L);
       render();
       startMic(hs);
+    }
+
+    function wake(ctx) {
+      if (!ctx || typeof ctx.resume !== 'function') return;
+      const r = ctx.resume();
+      if (r && typeof r.catch === 'function') r.catch(() => {});
     }
 
     async function startMic(my) {
@@ -311,6 +325,9 @@
         my.stream = null;
         return fail('The microphone would not start. Type instead.');
       }
+      // Opening the microphone on iOS can stop the context the tap
+      // started, so it is started again once the microphone runs.
+      wake(my.ctx);
       my.micOn = true;
       render();
     }
@@ -330,6 +347,7 @@
         }
       } catch {}
       if (my.player) my.player.stop();
+      if (my.ctx) my.ctx.onstatechange = null;
       if (my.ctx && typeof my.ctx.close === 'function') my.ctx.close().catch(() => {});
     }
 
@@ -413,7 +431,12 @@
         if (!canTalk(L)) end(false);
         else {
           hs.seq = 0;
-          if (hs.player) hs.player.stop();
+          // The PC counts its voice from 0 again on every open, so the
+          // old voice's seqs must not make the new one's first frames late.
+          if (hs.player) {
+            hs.player.stop();
+            hs.player = new Player(hs.ctx);
+          }
           env.send({ t: 'hireling_open' }, L);
         }
       }
@@ -450,8 +473,8 @@
       ev.preventDefault();
       const text = $('hsaytext').value.trim();
       if (!hs || !text) return;
+      // No line of its own: the PC echoes it as heard, and that adds it.
       env.send({ t: 'hireling_say', text }, hs.L);
-      line('you', text);
       $('hsaytext').value = '';
       render();
     });
