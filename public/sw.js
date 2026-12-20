@@ -1,7 +1,7 @@
 // Keeps the page openable without a network, and always prefers a fresh
 // copy when there is one, so an update reaches the phone at once.
-const CACHE = 'horadric-portal-v37';
-const SHELL = ['/', '/index.html', '/app.js', '/phonekey.js', '/ask.js', '/style.css', '/folio.js', '/folio.css', '/folio-cards.js', '/folio-cards.css', '/hireling.js', '/hireling-mic.js', '/manifest.webmanifest', '/apple-touch-icon-v2.png', '/icon-512-v2.png', '/icon-256-v2.png', '/stone.webp', '/geist-mono.woff2'];
+const CACHE = 'horadric-portal-v38';
+const SHELL = ['/', '/index.html', '/app.js', '/phonekey.js', '/ask.js', '/style.css', '/folio.js', '/folio.css', '/folio-cards.js', '/folio-cards.css', '/hireling.js', '/hireling-cube.js', '/hireling-mic.js', '/manifest.webmanifest', '/apple-touch-icon-v2.png', '/icon-512-v2.png', '/icon-256-v2.png', '/stone.webp', '/geist-mono.woff2'];
 
 self.addEventListener('install', (ev) => {
   ev.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -118,13 +118,19 @@ test('a tap opens a session, starts the microphone and sends its frames in order
 test('the mic switch, hush, stop, typing and an answer each tell the PC', async () => {
   const p = await talking();
   const port = p.seen.nodes[0].port;
-  assert.strictEqual(p.$('hmic').textContent, 'Mic off');
+  assert.strictEqual(p.$('hmic').getAttribute('aria-label'), 'Mute the microphone');
   p.$('hmic').click();
   assert.deepStrictEqual((await p.pc.next('hireling_event')).e, 'mic_off');
   assert.strictEqual(p.track.enabled, false);
+  assert.strictEqual(p.$('hmic').getAttribute('aria-label'), 'Open the microphone');
+  assert.strictEqual(p.$('hireling').dataset.mood, 'muted');
   port.onmessage({ data: new Int16Array(640).buffer });
   p.$('hmic').click();
   assert.deepStrictEqual((await p.pc.next('hireling_event', 2)).e, 'mic_on');
+  // The two keys that cut it short show only while there is something to cut.
+  assert.ok(!visible(p.$('hhush')) && !visible(p.$('hstop')));
+  await p.pc.say({ t: 'hireling_state', state: 'speaking', locked: false });
+  assert.ok(visible(p.$('hhush')) && visible(p.$('hstop')));
   p.$('hhush').click();
   assert.deepStrictEqual((await p.pc.next('hireling_event', 3)).e, 'hush');
   p.$('hstop').click();
@@ -132,20 +138,31 @@ test('the mic switch, hush, stop, typing and an answer each tell the PC', async 
   await p.pc.quiet();
   assert.strictEqual(p.pc.sent('hireling_audio').length, 0, 'nothing heard while the mic was off');
 
+  await p.pc.say({ t: 'hireling_state', state: 'listening', locked: false });
+  // Typing is asked for: the field takes the line's place.
+  assert.ok(!visible(p.$('hsay')));
+  p.$('htype').click();
+  assert.ok(visible(p.$('hsay')));
+  assert.strictEqual(p.$('hireling').dataset.mood, 'typing');
   p.$('hsaytext').value = ' open the quest log ';
   p.$('hsay').requestSubmit();
   assert.strictEqual((await p.pc.next('hireling_say')).text, 'open the quest log');
   assert.strictEqual(p.$('hsaytext').value, '');
   // The PC echoes what was typed as heard, and only that shows it.
-  assert.strictEqual(p.$('hlines').children.length, 0);
+  assert.strictEqual(p.$('hline').textContent, '');
+  p.$('htype').click();
+  assert.ok(!visible(p.$('hsay')));
   await p.pc.say({ t: 'hireling_heard', text: 'open the quest log', final: true });
-  assert.deepStrictEqual(p.$('hlines').children.map((n) => n.textContent), ['open the quest log']);
+  assert.ok(visible(p.$('hline')));
+  assert.strictEqual(p.$('hline').textContent, 'open the quest log');
 
   await p.pc.say({ t: 'hireling_ask', id: 'q7', text: 'Close the browser tab?' });
   await p.pc.say({ t: 'hireling_state', state: 'asking', locked: false });
   assert.ok(visible(p.$('hask')));
   assert.strictEqual(p.$('hasktext').textContent, 'Close the browser tab?');
   assert.strictEqual(p.$('hstate').textContent, 'Asking you');
+  assert.strictEqual(p.$('hireling').dataset.mood, 'asking');
+  assert.ok(!visible(p.$('hline')), 'the question stands alone under the cube');
   p.$('hyes').click();
   assert.deepStrictEqual(await p.pc.next('hireling_answer').then(({ id, yes }) => ({ id, yes })), { id: 'q7', yes: true });
   assert.ok(!visible(p.$('hask')));
@@ -155,21 +172,55 @@ test('what the PC says shows: state, the lock, what was heard and the lines', as
   const p = await talking();
   await p.pc.say({ t: 'hireling_state', state: 'listening', locked: true });
   assert.strictEqual(p.$('hstate').textContent, 'Listening');
-  assert.strictEqual(p.$('hlamp').className, 'lamp working');
+  assert.strictEqual(p.$('hireling').dataset.mood, 'listening');
   assert.ok(visible(p.$('hlocked')));
   await p.pc.say({ t: 'hireling_heard', text: 'what is', final: false });
   assert.ok(visible(p.$('hheard')));
   assert.strictEqual(p.$('hheard').textContent, 'what is');
   await p.pc.say({ t: 'hireling_heard', text: 'what is running', final: true });
   assert.ok(!visible(p.$('hheard')));
+  // One line under the cube, as on the PC: what was heard, until it speaks.
+  assert.deepStrictEqual([p.$('hline').className, p.$('hline').textContent], ['hline heard', 'what is running']);
   await p.pc.say({ t: 'hireling_line', text: 'Three sessions, one waits on you.' });
-  const lines = p.$('hlines').children.map((n) => [n.className, n.textContent]);
-  assert.deepStrictEqual(lines, [
-    ['hline you', 'what is running'],
-    ['hline hireling', 'Three sessions, one waits on you.'],
-  ]);
+  assert.deepStrictEqual([p.$('hline').className, p.$('hline').textContent], ['hline own', 'Three sessions, one waits on you.']);
+  // Words being heard stand in the line's place while they come.
+  await p.pc.say({ t: 'hireling_heard', text: 'and', final: false });
+  assert.ok(visible(p.$('hheard')) && !visible(p.$('hline')));
+  await p.pc.say({ t: 'hireling_heard', text: '', final: false });
+  assert.ok(visible(p.$('hline')));
   await p.pc.say({ t: 'hireling_state', state: 'thinking', locked: false });
   assert.ok(!visible(p.$('hlocked')));
+  assert.strictEqual(p.$('hireling').dataset.mood, 'thinking');
+});
+
+test('the cube shows what the PC orb would: asleep closed, speaking while the voice plays, hearing a loud microphone', async () => {
+  const idle = await phone();
+  assert.strictEqual(idle.$('hireling').dataset.mood, 'asleep');
+  const p = await talking();
+  assert.strictEqual(p.$('hireling').dataset.mood, 'muted', 'dark until the PC answers');
+  await p.pc.say({ t: 'hireling_state', state: 'listening', locked: false });
+  assert.strictEqual(p.$('hireling').dataset.mood, 'listening');
+  // A loud frame is a voice; the cube hears it at once.
+  p.seen.nodes[0].port.onmessage({ data: new Int16Array(640).fill(9000).buffer });
+  p.run('hire.render()');
+  assert.strictEqual(p.$('hireling').dataset.mood, 'hearing');
+  // The voice plays: speaking, whatever the PC says it does.
+  await p.pc.say({ t: 'hireling_state', state: 'thinking', locked: false });
+  for (const s of [0, 1, 2]) await p.pc.say(voice(s, 4000));
+  p.run('hire.render()');
+  assert.strictEqual(p.$('hireling').dataset.mood, 'speaking');
+  assert.ok(visible(p.$('hhush')));
+  await p.pc.say({ t: 'hireling_voice_stop' });
+  p.run('hire.render()');
+  assert.strictEqual(p.$('hireling').dataset.mood, 'thinking');
+  await p.pc.say({ t: 'hireling_state', state: 'paused', locked: false });
+  assert.strictEqual(p.$('hireling').dataset.mood, 'paused');
+  await p.pc.say({ t: 'error', for: 'hireling_open', text: 'The Hireling is off on this PC.' });
+  assert.strictEqual(p.$('hireling').dataset.mood, 'error');
+  assert.deepStrictEqual([p.$('hline').className, p.$('hline').textContent], ['hline wrong', 'The Hireling is off on this PC.']);
+  p.$('hclose').click();
+  await p.pc.next('hireling_close');
+  assert.strictEqual(p.$('hireling').dataset.mood, 'asleep');
 });
 
 test('a tap on the orb again closes it and lets go of the microphone', async () => {

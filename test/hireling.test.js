@@ -108,3 +108,70 @@ test('the resampler interpolates across block edges', () => {
   const low = new Downsampler(16000).push(new Float32Array(700).fill(-2))[0];
   assert.ok(low.every((v) => v === -32768));
 });
+
+const C = require('../public/hireling-cube.js');
+
+// Runs a cube from 0 to `to` seconds a sixtieth at a time, as a screen would.
+function run(cube, from, to, voice = 0) {
+  for (let t = from; t <= to + 1e-9; t += 1 / 60) cube.advance(t, voice);
+}
+
+test('the cube eases to each state as the PC orb does, and snaps a quarter turn on an action', () => {
+  const c = new C.Cube(0, 'listening');
+  run(c, 0, 3);
+  assert.ok(Math.abs(c.spin - C.BASE_SPIN) < 1e-6 && Math.abs(c.bright - 0.55) < 0.01, 'at rest it turns once in thirty seconds');
+  c.setMood('acting', 3);
+  c.act(3);
+  const to = c.snap.to;
+  assert.ok(Math.abs(((to - C.DIAG) / C.QUARTER) % 1) < 1e-9 && to > c.yaw, 'the first turn ends corner on');
+  run(c, 3, 3.3);
+  assert.ok(Math.abs(c.yaw - to) < 1e-6, 'done in 260 ms');
+  c.act(3.3);
+  run(c, 3.3, 3.6);
+  assert.ok(Math.abs(c.yaw - (to + C.QUARTER)) < 1e-6, 'each after it a quarter on');
+  // The ink goes over to the state's colour.
+  run(c, 3.6, 6);
+  assert.deepStrictEqual(c.col.map(Math.round), [0x3d, 0xd6, 0x8c]);
+  c.setMood('paused', 6);
+  run(c, 6, 9);
+  assert.ok(Math.abs(c.roll - (16 * Math.PI) / 180) < 0.01, 'paused leans');
+  // A voice lights the strokes and swells it; silence lets it fall.
+  c.setMood('hearing', 9);
+  run(c, 9, 10, 1);
+  assert.ok(c.scale > 1.05 && c.lit > 0.95);
+  // Asleep it comes to rest corner on and dark, and then stands still.
+  c.setMood('asleep', 10);
+  assert.ok(!c.still());
+  run(c, 10, 14);
+  assert.ok(c.still());
+  const f = c.frame();
+  assert.strictEqual(f.faces.filter((x) => x.z > 0.06).length, 3, 'three faces show');
+  assert.ok(f.outline.length >= 6 && f.facets.length > 6);
+});
+
+test('the edge band rests flat, ripples with the human and rolls with the Hireling', () => {
+  const e = new C.Edge(0);
+  const go = (mood, level, from, to) => {
+    for (let t = from; t <= to; t += 1 / 60) e.advance(t, C.drive(mood, level));
+  };
+  go('listening', 0, 0, 3);
+  assert.ok(!e.moving(), 'still at rest, so it costs nothing');
+  assert.ok(Math.abs(e.depth(195, 390) - 5) < 0.01 && e.depth(0, 390) === 0, 'thin in the middle, nothing at the ends');
+  assert.ok(Math.abs(e.rim() - 0.2) < 1e-6);
+  go('speaking', 1, 3, 5);
+  assert.ok(e.moving() && e.depth(195, 390) > 21 && e.depth(195, 390) <= C.TALLEST);
+  assert.ok(e.rim() > 0.7);
+  go('muted', 0, 5, 8);
+  assert.ok(!e.moving() && e.rim() === 0, 'muted is dark');
+});
+
+test('the newest words that fit are the ones shown', () => {
+  assert.strictEqual(C.tail('open the quest log', 40), 'open the quest log');
+  assert.strictEqual(C.tail('one two three four five', 12), '\u2026four five');
+});
+
+test('loudness is the PC\'s: quiet speech already moves the cube, a shout fills it', () => {
+  assert.strictEqual(H.loudness(new Int16Array(640), 8), 0);
+  assert.ok(Math.abs(H.loudness(new Int16Array(640).fill(1638), 8) - Math.sqrt(0.05 * 8)) < 0.01);
+  assert.strictEqual(H.loudness(new Int16Array(640).fill(30000), 8), 1);
+});

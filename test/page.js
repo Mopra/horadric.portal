@@ -288,6 +288,7 @@ function openPage({ folio = false, hash = '', globals = {} } = {}) {
   window.window = window;
   const ctx = vm.createContext(window);
   if (folio) vm.runInContext(fs.readFileSync(path.join(PUBLIC, 'folio.js'), 'utf8'), ctx, { filename: 'folio.js' });
+  vm.runInContext(fs.readFileSync(path.join(PUBLIC, 'hireling-cube.js'), 'utf8'), ctx, { filename: 'hireling-cube.js' });
   vm.runInContext(fs.readFileSync(path.join(PUBLIC, 'hireling.js'), 'utf8'), ctx, { filename: 'hireling.js' });
   vm.runInContext(fs.readFileSync(path.join(PUBLIC, 'app.js'), 'utf8'), ctx, { filename: 'app.js' });
 

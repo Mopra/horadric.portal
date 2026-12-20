@@ -222,32 +222,39 @@
 </div>
 
 <div id="hireling" class="hireling" hidden>
-  <section id="hpanel" class="hpanel" role="dialog" aria-label="Hireling" hidden>
-    <div class="hhead">
-      <i id="hlamp" class="lamp"></i>
-      <span id="hstate" class="hstate">Opening</span>
-      <button id="hclose" class="icon" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+  <section id="hpanel" class="hstage" role="dialog" aria-label="Hireling" hidden>
+    <canvas id="hband" class="hband" aria-hidden="true"></canvas>
+    <span id="hstate" class="hstate" role="status">Opening</span>
+    <div class="hwords">
+      <p id="hline" class="hline" hidden></p>
+      <p id="hheard" class="hheard" hidden></p>
+      <div id="hask" class="hask" hidden>
+        <p id="hasktext"></p>
+        <div class="hyn"><button id="hyes" type="button">yes</button><button id="hno" type="button">no</button></div>
+      </div>
+      <form id="hsay" class="hsay" hidden>
+        <input id="hsaytext" aria-label="Type to the Hireling" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" maxlength="2000">
+      </form>
+      <p id="hlocked" class="hhint" hidden>PC locked, desktop actions off</p>
     </div>
-    <p id="hlocked" class="hlocked" hidden>The PC is locked, so desktop actions are off.</p>
-    <div id="hlines" class="hlines" hidden></div>
-    <p id="hheard" class="hheard" hidden></p>
-    <div id="hask" class="hask" hidden>
-      <p id="hasktext"></p>
-      <div class="haskbtns"><button id="hyes" class="pill" type="button">Yes</button><button id="hno" class="pill" type="button">No</button></div>
+    <div class="hkeys">
+      <button id="hmic" class="hkey" type="button" aria-label="Mute the microphone" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5a2.5 2.5 0 0 0-2.5 2.5v5.5a2.5 2.5 0 0 0 5 0V6A2.5 2.5 0 0 0 12 3.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M6.5 11.5a5.5 5.5 0 0 0 11 0M12 17v3.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path class="slash" d="M4.5 4l15 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="htype" class="hkey" type="button" aria-label="Type to the Hireling"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 4.5c2 0 3.5.8 3.5 2.5 0-1.7 1.5-2.5 3.5-2.5M8.5 19.5c2 0 3.5-.8 3.5-2.5 0 1.7 1.5 2.5 3.5 2.5M12 7v10M10 12h4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="hgap"></span>
+      <button id="hhush" class="hkey" type="button" aria-label="Hush" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.5h3l4-3.5v12l-4-3.5h-3z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button id="hstop" class="hkey" type="button" aria-label="Stop" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h8A1.5 1.5 0 0 1 17.5 8v8A1.5 1.5 0 0 1 16 17.5H8A1.5 1.5 0 0 1 6.5 16V8A1.5 1.5 0 0 1 8 6.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <span class="hgap"></span>
+      <button id="hclose" class="hkey" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </div>
-    <div class="hbtns"><button id="hmic" class="pill" type="button" disabled>Mic on</button><button id="hhush" class="pill" type="button">Hush</button><button id="hstop" class="pill" type="button">Stop</button></div>
-    <form id="hsay" class="hsay">
-      <input id="hsaytext" placeholder="Type to the Hireling" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" maxlength="2000">
-      <button type="submit" class="pill">Send</button>
-    </form>
   </section>
-  <button id="horb" class="horb" type="button" aria-label="Talk to the Hireling"><img src="/stone.webp" alt="" width="30" height="30"><i id="horblamp" class="lamp" hidden></i></button>
+  <button id="horb" class="horb" type="button" aria-label="Talk to the Hireling"><canvas id="hcube" width="128" height="128"></canvas><img src="/stone.webp" alt="" width="30" height="30"></button>
 </div>
 
 <script src="/phonekey.js"></script>
 <script src="/ask.js"></script>
 <script src="/folio-cards.js"></script>
 <script src="/folio.js"></script>
+<script src="/hireling-cube.js"></script>
 <script src="/hireling.js"></script>
 <script src="/app.js"></script>
 </body>

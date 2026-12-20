@@ -1049,98 +1049,173 @@ body.kb #send, body.kb #say { margin-bottom: 8px; }
 #displaynote { position: absolute; left: 0; right: 0; top: 40%; margin: 0; pointer-events: none; color: #8a8e98; font-size: 14px; }
 
 
-/* The Hireling: an orb in the bottom left corner over every view, and the
-   panel of a voice session above it. Left, since the right holds the
-   send key and "Latest". In a session or a task it rises above the
-   composer and the keys. */
+/* The Hireling, the same character as on the PC: a rune cube that floats
+   in the bottom left corner over every view (left, since the right holds
+   the send key and "Latest"; in a session or a task it rises above the
+   composer and the keys). Tapped, it grows and goes to the middle of a
+   black stage along the bottom of the screen, whose top edge is the
+   PC's edge band: it moves with whoever speaks. The cube's motion and
+   its runes' colour say what the Hireling does, so nothing here glows
+   and there is at most one quiet line of words under it. */
 .hireling {
   --hire-x: max(16px, env(safe-area-inset-left));
   --hire-y: max(16px, env(safe-area-inset-bottom));
-  position: fixed;
-  z-index: 8;
-  left: var(--hire-x);
-  bottom: var(--hire-y);
-  display: flex;
-  flex-direction: column-reverse;
-  align-items: flex-start;
-  gap: 10px;
-  pointer-events: none;
+  --hire-safe: env(safe-area-inset-bottom, 0px);
+  --hire-lift: 0px;
+  --hire-ink: #3db4ff;
+  --hire-words: 80px;
+  --hire-keys: 48px;
 }
-.hireling > * { pointer-events: auto; }
+/* A keyboard lies over the bottom of the screen on iOS, so the stage
+   stands on the keyboard's top, where fitViewport says that is. */
+body.kb .hireling { --hire-lift: calc(100% - var(--vvtop, 0px) - var(--vvh, 100%)); --hire-safe: 0px; }
 body:has(#unpaired:not([hidden])) .hireling, body:has(#asking:not([hidden])) .hireling { display: none; }
 body:has(#session:not([hidden])) .hireling { --hire-y: calc(max(10px, env(safe-area-inset-bottom) - 12px) + 112px); }
 body:has(#task:not([hidden]) #say:not([hidden])) .hireling { --hire-y: calc(max(10px, env(safe-area-inset-bottom) - 12px) + 64px); }
+
+/* The cube is drawn at its open size and shrunk while closed, so the
+   way from the corner to the stage is one transform and two offsets. */
 .horb {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
+  position: fixed;
+  z-index: 9;
+  left: calc(var(--hire-x) - 10px);
+  bottom: calc(var(--hire-y) - 8px);
+  width: 128px;
+  height: 128px;
   padding: 0;
-  border-radius: 50%;
-  border: 0.5px solid var(--hd-glass-edge);
-  background: var(--hd-glass-thick);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  backdrop-filter: blur(24px) saturate(170%);
+  border: 0;
+  background: none;
+  transform: scale(0.58);
+  transform-origin: 0 100%;
+  transition: left 0.46s var(--hd-spring), bottom 0.46s var(--hd-spring), transform 0.46s var(--hd-spring);
+  -webkit-tap-highlight-color: transparent;
 }
-.horb img { width: 30px; height: 30px; object-fit: contain; }
-.horb:active { opacity: 0.6; }
-/* Open, its edge is a thin accent line that breathes while it hears or
-   speaks: alive, but no glow. */
-.horb.on { border: 1.5px solid var(--hd-accent-dim); }
-.horb[data-state="listening"], .horb[data-state="speaking"] { animation: hire-breathe 1.8s ease-in-out infinite; }
-@keyframes hire-breathe { 50% { border-color: var(--hd-accent-faint); } }
-#horblamp { position: absolute; right: -2px; top: -4px; }
-.hpanel {
-  width: min(360px, calc(100vw - 32px));
-  max-height: min(60dvh, 460px);
+.horb.on {
+  left: calc(50% - 64px);
+  bottom: calc(var(--hire-lift) + var(--hire-safe) + var(--hire-keys) + var(--hire-words));
+  transform: none;
+}
+.horb canvas { display: none; width: 128px; height: 128px; }
+.horb:active canvas, .horb:active img { opacity: 0.7; }
+/* Where the cube cannot be drawn, the real stone stands in for it. */
+.horb img { width: 76px; height: 76px; margin: 26px; object-fit: contain; }
+.hireling.drawn .horb canvas { display: block; }
+.hireling.drawn .horb img { display: none; }
+
+.hstage {
+  position: fixed;
+  z-index: 8;
+  left: 0;
+  right: 0;
+  bottom: var(--hire-lift);
+  box-sizing: border-box;
+  height: calc(136px + var(--hire-words) + var(--hire-keys) + var(--hire-safe));
+  padding: 136px 16px var(--hire-safe);
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 10px 12px 12px;
-  border-radius: 20px;
-  background: var(--hd-glass-thick);
-  border: 0.5px solid var(--hd-glass-edge);
-  -webkit-backdrop-filter: blur(24px) saturate(170%);
-  backdrop-filter: blur(24px) saturate(170%);
-  animation: sheet-up 0.28s var(--hd-spring);
+  background: #000;
+  animation: hire-rise 0.36s var(--hd-spring);
 }
-.hhead { display: flex; align-items: center; gap: 10px; padding-left: 4px; }
-.hstate { flex: 1; min-width: 0; font: 600 14px/1.2 var(--hd-brand); color: var(--hd-text); }
-.hhead .icon { margin: -6px -6px -6px 0; }
-.hlocked { margin: 0; padding: 0 4px; font-size: 13px; color: var(--hd-waiting); }
-.hlines { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
-.hline { margin: 0; font-size: 15px; line-height: 1.35; color: var(--hd-read); }
-.hline.you { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 14px; background: var(--hd-hover); color: var(--hd-text); }
-.hline.note { font-size: 13px; color: var(--hd-dim); }
-.hheard { margin: 0; padding: 0 4px; font-size: 14px; font-style: italic; color: var(--hd-dim); text-align: right; }
-.hask { padding: 10px; border-radius: 14px; background: var(--hd-surface); }
-.hask p { margin: 0 0 10px; color: var(--hd-waiting); font-size: 15px; }
-.haskbtns, .hbtns { display: flex; gap: 8px; }
-.haskbtns .pill, .hbtns .pill { flex: 1; margin: 0; height: 38px; padding: 0 10px; font-size: 14px; }
-#hyes { background: var(--hd-accent); color: var(--hd-on-accent); }
-#hmic.off { color: var(--hd-dim); }
-.hsay { display: flex; gap: 8px; }
+@keyframes hire-rise { from { transform: translateY(calc(100% + 70px)); } }
+/* The band stands on the stage's top edge and is the same black, so the
+   two read as one dark thing looking in from under the screen. */
+.hband { position: absolute; left: 0; right: 0; bottom: 100%; width: 100%; height: 69px; margin-bottom: -0.5px; pointer-events: none; }
+.hstate { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+.hwords { height: var(--hire-words); display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
+.hwords p { margin: 0; }
+/* The line is set as the PC sets it: its monospaced face, spaced a
+   little, a grey that takes part of the runes' colour when the words
+   are the Hireling's own. What it heard stays grey. */
+.hline, .hheard, #hasktext, .hhint, .hsay input, .hyn button { font-family: var(--hd-brand); letter-spacing: 0.5px; }
+.hline, .hheard, #hasktext {
+  max-width: 100%;
+  font-size: 12.5px;
+  line-height: 17px;
+  color: #8a8e98;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  transition: color 0.3s;
+  animation: hire-fade 0.25s ease-out;
+}
+.hline.own, #hasktext { color: color-mix(in srgb, var(--hire-ink) 45%, #8a8e98); }
+.hline.wrong { color: color-mix(in srgb, #e5484d 45%, #8a8e98); }
+.hheard { -webkit-line-clamp: 1; white-space: nowrap; display: block; }
+#hasktext { -webkit-line-clamp: 2; }
+.hhint { font-size: 10.5px; line-height: 14px; color: var(--hd-legend); animation: hire-fade 0.25s ease-out; }
+@keyframes hire-fade { from { opacity: 0; } }
+
+.hask { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.hyn { display: flex; gap: 12px; }
+/* A line, no fill: yes in the question's amber, no left quiet. */
+.hyn button {
+  min-width: 92px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid var(--hd-key-side);
+  background: none;
+  color: var(--hd-dim);
+  font-size: 12.5px;
+}
+#hyes { border-color: color-mix(in srgb, var(--hire-ink) 55%, transparent); color: var(--hire-ink); }
+.hyn button:active { background: var(--hd-press); }
+
+/* What is typed stands where the line does, with the caret in the
+   runes' colour. 16px, or iOS zooms the page in on the field. */
+.hsay { width: 100%; display: flex; justify-content: center; }
 .hsay input {
-  flex: 1;
-  min-width: 0;
-  padding: 9px 12px;
-  border-radius: 14px;
-  border: 0.5px solid var(--hd-key-side);
-  background: var(--hd-well);
-  color: inherit;
-  font: 16px/1.3 var(--hd-ui);
+  width: min(100%, 320px);
+  padding: 2px 0 6px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--hire-ink) 35%, transparent);
+  border-radius: 0;
+  background: none;
+  color: var(--hd-read);
+  caret-color: var(--hire-ink);
+  font-size: 16px;
+  line-height: 22px;
+  text-align: center;
   -webkit-appearance: none;
   appearance: none;
 }
-.hsay input:focus { outline: none; border-color: var(--hd-accent-dim); }
-.hsay .pill { margin: 0; height: 38px; padding: 0 14px; font-size: 14px; }
+.hsay input:focus { outline: none; }
+
+/* The keys stay out of the way: bare marks in the corners, the two that
+   cut the Hireling short between them only while there is something to cut. */
+.hkeys { height: var(--hire-keys); display: flex; align-items: center; gap: 4px; margin: 0 -6px; }
+.hgap { flex: 1; }
+.hkey {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--hd-legend);
+  transition: color 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+.hkey svg { width: 22px; height: 22px; }
+.hkey:active { color: var(--hd-text); }
+.hkey:disabled { opacity: 0.4; }
+#hmic { color: var(--hd-dim); }
+#hmic .slash { display: none; }
+#hmic.off { color: var(--hd-legend); }
+#hmic.off .slash { display: inline; }
+#htype.on { color: var(--hire-ink); }
+#hhush, #hstop { color: var(--hd-dim); }
 
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
   .view.entering, .view.leaving, #screenbox, .sheet, .sheetbox { animation: none; }
-  .bone, #send .clip.busy, .ctop::before, .horb, .hpanel { animation: none; }
+  .bone, #send .clip.busy, .ctop::before, .hstage, .hline, .hheard, #hasktext, .hhint { animation: none; }
   /* The runes stand still, cut and whole. */
   .lamp.working::before, .lamp.connecting::before, .fo-live-mark::before, .lamp.waiting::before { animation: none; clip-path: none; opacity: 1; }
   .lamp.working::after, .lamp.connecting::after, .fo-live-mark::after { display: none; }
