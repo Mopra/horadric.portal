@@ -175,3 +175,28 @@ test('loudness is the PC\'s: quiet speech already moves the cube, a shout fills 
   assert.ok(Math.abs(H.loudness(new Int16Array(640).fill(1638), 8) - Math.sqrt(0.05 * 8)) < 0.01);
   assert.strictEqual(H.loudness(new Int16Array(640).fill(30000), 8), 1);
 });
+
+test('the stone gets the view, the strokes and the fog the PC shader takes', () => {
+  const c = new C.Cube(0, 'listening');
+  run(c, 0, 2);
+  const f = c.frame();
+  // The view is a rotation: its rows are unit and square to each other.
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) assert.ok(Math.abs(dot(f.rot[i], f.rot[j]) - (i === j ? 1 : 0)) < 1e-9);
+  assert.strictEqual(f.strokes.length, 30);
+  assert.ok(Math.abs(f.strokes[0] - 0.55) < 0.01, 'every stroke lit at rest');
+  assert.strictEqual(f.strokes[3], f.strokes[4], 'a rune of four repeats its last');
+  assert.ok(f.fogT > 1.9 && Math.abs(f.fogAlpha - 1) < 1e-6, 'the fog drifts with the time');
+  // Asleep the fog stands still, or a closed cube would draw for ever.
+  c.setMood('asleep', 2);
+  run(c, 2, 8);
+  const at = c.fogT;
+  run(c, 8, 9);
+  assert.ok(c.still() && c.fogT === at);
+  const p = C.place(C.SPRITES[0], 0, 1);
+  assert.ok(Math.abs(p.alpha - 0.4 * 1.8 * 0.7) < 1e-9 && Math.abs(p.width - 4.2 * 1.15) < 1e-9);
+  const s = C.fogSprite();
+  assert.strictEqual(s.length, 128 * 128);
+  assert.ok(s.some((v) => v > 100));
+  for (let i = 0; i < 128; i++) assert.ok(s[i] === 0 && s[i * 128] === 0, 'nothing at its rim');
+});

@@ -1077,7 +1077,8 @@ body:has(#task:not([hidden]) #say:not([hidden])) .hireling { --hire-y: calc(max(
    way from the corner to the stage is one transform and two offsets. */
 .horb {
   position: fixed;
-  z-index: 9;
+  z-index: 8;
+  overflow: visible;
   left: calc(var(--hire-x) - 10px);
   bottom: calc(var(--hire-y) - 8px);
   width: 128px;
@@ -1096,26 +1097,34 @@ body:has(#task:not([hidden]) #say:not([hidden])) .hireling { --hire-y: calc(max(
   transform: none;
 }
 .horb canvas { display: none; width: 128px; height: 128px; }
+/* The real stone has its fog round it, so its canvas is wider than the
+   key it sits in and hangs over it on every side, its cube on the flat
+   one's. Only the key takes the tap. */
+.horb #hstone { position: absolute; left: -49px; top: -19px; width: 226px; height: 189px; max-width: none; pointer-events: none; }
 .horb:active canvas, .horb:active img { opacity: 0.7; }
 /* Where the cube cannot be drawn, the real stone stands in for it. */
 .horb img { width: 76px; height: 76px; margin: 26px; object-fit: contain; }
-.hireling.drawn .horb canvas { display: block; }
+.hireling.drawn .horb #hcube, .hireling.real .horb #hstone { display: block; }
+.hireling.real .horb #hcube { display: none; }
 .hireling.drawn .horb img { display: none; }
 
-.hstage {
+/* Three layers: the black plate with the band, the cube in its fog,
+   and over them the words and the keys, so the fog at the cube's foot
+   lies behind the line as it does on the PC. */
+.hplate, .hstage {
   position: fixed;
-  z-index: 8;
+  z-index: 7;
   left: 0;
   right: 0;
   bottom: var(--hire-lift);
   box-sizing: border-box;
   height: calc(136px + var(--hire-words) + var(--hire-keys) + var(--hire-safe));
   padding: 136px 16px var(--hire-safe);
-  display: flex;
-  flex-direction: column;
-  background: #000;
   animation: hire-rise 0.36s var(--hd-spring);
 }
+.hplate { background: #000; }
+.hstage { z-index: 9; display: flex; flex-direction: column; pointer-events: none; }
+.hstage button, .hstage input { pointer-events: auto; }
 @keyframes hire-rise { from { transform: translateY(calc(100% + 70px)); } }
 /* The band stands on the stage's top edge and is the same black, so the
    two read as one dark thing looking in from under the screen. */
@@ -1215,7 +1224,7 @@ body:has(#task:not([hidden]) #say:not([hidden])) .hireling { --hire-y: calc(max(
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
   .view.entering, .view.leaving, #screenbox, .sheet, .sheetbox { animation: none; }
-  .bone, #send .clip.busy, .ctop::before, .hstage, .hline, .hheard, #hasktext, .hhint { animation: none; }
+  .bone, #send .clip.busy, .ctop::before, .hstage, .hplate, .hline, .hheard, #hasktext, .hhint { animation: none; }
   /* The runes stand still, cut and whole. */
   .lamp.working::before, .lamp.connecting::before, .fo-live-mark::before, .lamp.waiting::before { animation: none; clip-path: none; opacity: 1; }
   .lamp.working::after, .lamp.connecting::after, .fo-live-mark::after { display: none; }

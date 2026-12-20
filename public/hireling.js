@@ -295,9 +295,25 @@
       const g = cv.getContext('2d');
       const bg = bv.getContext('2d');
       if (!g || !bg) return null;
-      const SIDE = 128; // the canvas, in CSS pixels, as style.css sizes it
+      const SIDE = 128; // the flat cube's canvas, in CSS pixels, as style.css sizes it
       const MID = [64, 62];
       const HALF = 31;
+      // The stone's canvas is the PC's crop at this half edge: room for
+      // the fog round the cube, more of it under than over.
+      const CROP = { w: 226, h: 189, cx: 113, cy: 81, half: HALF };
+      // The stone is drawn at two texels to a CSS pixel, as the PC draws
+      // it below 175 percent and no finer on a sharper screen; a phone
+      // that cannot keep up gets fewer, down to one.
+      const RES_MOST = 2;
+      const RES_LEAST = 1;
+      const SLOW_MS = 30;
+      const SLOW_FRAMES = 20;
+      const sv = $('hstone');
+      let stone = null;
+      let res = RES_MOST;
+      let slow = 0;
+      let last = 0;
+      let real = null;
       const BAND_H = Math.ceil(C.TALLEST + C.RIM_FALL + 1);
       // These moods move slowly enough that thirty frames a second are
       // smooth; a tumble, a snap or a voice draws at the screen's rate.
@@ -314,7 +330,22 @@
       // to the point it is drawn at two, or its runes break up.
       const cubeDpr = () => Math.max(2, dpr());
 
+      // The stone where it can be drawn, else the flat cube: no WebGL2,
+      // the shader still compiling or failed, or the context lost.
       function paintCube() {
+        if (!stone && sv && C.Stone && typeof sv.getContext === 'function') {
+          try {
+            stone = new C.Stone(sv, CROP);
+          } catch {
+            stone = { ready: () => false, state: 'failed' };
+          }
+        }
+        const ok = !!stone && stone.ready();
+        if (ok !== real) {
+          real = ok;
+          $('hireling').classList.toggle('real', ok);
+        }
+        if (ok) return stone.draw(cube.frame(), clock(), res);
         const d = cubeDpr();
         if (cv.width !== Math.round(SIDE * d)) cv.width = cv.height = Math.round(SIDE * d);
         g.setTransform(d, 0, 0, d, 0, 0);
@@ -337,6 +368,8 @@
 
       function tick() {
         raf = 0;
+        // Nothing is drawn for a page nobody sees; coming back wakes it.
+        if (document.hidden) return;
         const t = clock();
         const mood = moodNow(t);
         // A voice starting or the human falling silent changes the mood
@@ -347,10 +380,22 @@
         acts = 0;
         const level = levelNow(mood, t);
         cube.advance(t, level);
-        if (!CALM.has(mood) || t - drawn >= 1 / 30 - 0.002) {
+        // Sixty at most: a faster screen would only march the stone more.
+        if (t - drawn >= 1 / (CALM.has(mood) ? 30 : 60) - 0.002) {
           drawn = t;
           paintCube();
         }
+        // Frames that come late, one after the other while every frame
+        // is drawn, are a graphics card the stone is too much for.
+        const late = real && !CALM.has(mood) && last && (t - last) * 1000 > SLOW_MS;
+        slow = late ? slow + 1 : 0;
+        last = t;
+        if (slow >= SLOW_FRAMES && res > RES_LEAST) {
+          res = Math.max(RES_LEAST, res * 0.75);
+          slow = 0;
+        }
+        // The shader compiles in the background: look again until it is in.
+        const compiling = !!stone && stone.state === 'pending';
         if (hs) {
           if (!open) {
             // A band from the last time would start where that one ended.
@@ -360,8 +405,11 @@
           edge.advance(t, C.drive(mood, level));
           if (edge.moving() || bv.clientWidth !== bandW) paintBand();
         } else open = false;
-        if (hs || !cube.still()) raf = requestAnimationFrame(tick);
-        else paintCube();
+        if (hs || !cube.still() || compiling) raf = requestAnimationFrame(tick);
+        else {
+          paintCube();
+          last = 0;
+        }
       }
 
       $('hireling').classList.add('drawn');
@@ -388,6 +436,7 @@
       $('horb').classList.toggle('on', !!hs);
       $('horb').setAttribute('aria-label', hs ? 'Stop talking to the Hireling' : 'Talk to the Hireling');
       $('hpanel').hidden = !hs;
+      $('hplate').hidden = !hs;
       const now = clock();
       shown = moodNow(now);
       root.dataset.mood = shown;
@@ -686,6 +735,7 @@
     // microphone away in the background anyway.
     const away = () => {
       if (document.visibilityState === 'hidden') end();
+      else if (look) look.wake();
     };
     document.addEventListener('visibilitychange', away);
     window.addEventListener('pagehide', () => end());
