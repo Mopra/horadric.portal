@@ -205,6 +205,7 @@ function newLink(pc) {
     folio: 0, // the Folio block format the PC agreed to in hello, 0 for the screen
     control: true, // the PC's hello said this phone may act, not only watch
     display: false, // the PC's hello said "display":true: it shows its screen
+    hireling: false, // the PC's hello said "hireling":true: its Hireling takes a voice from here
     bot: false, // the machine's hello said "bot":1: it takes tasks
     tasks: [], // the bot's tasks as its last tasks message listed them, oldest first
     tasksListed: false, // a tasks message came since the hello, so a task not in it is gone
@@ -267,6 +268,9 @@ const state = {
   saying: null, // { intent, text, at }: a follow up sent and not yet answered
 };
 
+// The Hireling's orb and panel, from hireling.js, over every view.
+const hire = window.Hireling ? window.Hireling.create({ send: (obj, L) => send(obj, L), current: () => here(), tell: (L, text) => tell(L, text) }) : null;
+
 const many = () => state.links.length > 1;
 const linkOf = (id) => state.links.find((L) => L.pc.id === id) || null;
 
@@ -302,6 +306,8 @@ function setLink(L, link) {
     displayClose();
     displayNote(link === 'pcoff' ? 'The PC is offline.' : 'Connecting');
   }
+  // A voice session dies with the connection too; the PC forgets it.
+  if (hire) hire.lost(L);
 }
 
 function renderStatus() {
@@ -404,6 +410,7 @@ function drop(L) {
   if (state.tlink === L) closeTask();
   if (state.slink === L) closeSched();
   if (disp.L === L) show('list');
+  if (hire) hire.lost(L);
 }
 
 // The links follow the paired PCs: a new PC gets one, a forgotten one
@@ -703,6 +710,7 @@ function onMessage(L, msg) {
       L.folio = drawsFolios() && Number.isInteger(msg.folio) && msg.folio >= 1 ? Math.min(msg.folio, FOLIO) : 0;
       L.control = msg.control !== false;
       L.display = msg.display === true;
+      L.hireling = msg.hireling === true;
       L.bot = msg.bot === 1;
       L.cowork = L.bot && msg.cowork === 1;
       L.schedules = L.bot && msg.schedules === 1;
@@ -742,6 +750,7 @@ function onMessage(L, msg) {
       if (here() === L && state.view === 'projects') askFolders();
       if (here() === L && state.view === 'quests') askQuests();
       renderDisplayButton();
+      if (hire) hire.hello(L);
       if (disp.L === L) {
         // A new connection: the PC has forgotten the stream of the old one.
         displayClose();
@@ -750,6 +759,16 @@ function onMessage(L, msg) {
           displayWatch(true);
         } else displayNote('This PC does not show its screen now.');
       }
+      break;
+    case 'hireling_state':
+    case 'hireling_heard':
+    case 'hireling_line':
+    case 'hireling_ask':
+    case 'hireling_voice':
+    case 'hireling_voice_end':
+    case 'hireling_voice_stop':
+    case 'hireling_closed':
+      if (hire) hire.onMessage(L, msg);
       break;
     case 'quests':
       L.quests = Array.isArray(msg.list) ? msg.list : [];
@@ -893,6 +912,10 @@ function onMessage(L, msg) {
         else L.closing.clear();
         renderTasks();
         tell(L, msg.text || 'The bot did not close the task.');
+        break;
+      }
+      if (typeof msg.for === 'string' && msg.for.startsWith('hireling_') && hire && hire.link() === L) {
+        hire.refused(L, msg);
         break;
       }
       if (typeof msg.for === 'string' && msg.for.startsWith('bot_sensor')) {
@@ -1203,6 +1226,7 @@ function renderAll() {
   const L = tabLink();
   $('listtools').hidden = !L;
   renderDisplayButton();
+  if (hire) hire.render();
   $('copylink').hidden = !L;
   $('forget').hidden = !L;
   $('forget').textContent = L && L.pc.v === 3 ? 'Forget this phone' : 'Forget this PC';
@@ -3500,6 +3524,8 @@ function show(view) {
   $('back').hidden = DEPTH[view] === 0;
   renderTabs();
   renderStatus();
+  // Opening a session can change which PC is in front.
+  if (hire) hire.render();
   if (leaving) slide(leaving, where, $(view), DEPTH[view] < DEPTH[from] ? 'back' : 'fwd');
 }
 

@@ -1049,10 +1049,98 @@ body.kb #send, body.kb #say { margin-bottom: 8px; }
 #displaynote { position: absolute; left: 0; right: 0; top: 40%; margin: 0; pointer-events: none; color: #8a8e98; font-size: 14px; }
 
 
+/* The Hireling: an orb in the bottom left corner over every view, and the
+   panel of a voice session above it. Left, since the right holds the
+   send key and "Latest". In a session or a task it rises above the
+   composer and the keys. */
+.hireling {
+  --hire-x: max(16px, env(safe-area-inset-left));
+  --hire-y: max(16px, env(safe-area-inset-bottom));
+  position: fixed;
+  z-index: 8;
+  left: var(--hire-x);
+  bottom: var(--hire-y);
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  gap: 10px;
+  pointer-events: none;
+}
+.hireling > * { pointer-events: auto; }
+body:has(#unpaired:not([hidden])) .hireling, body:has(#asking:not([hidden])) .hireling { display: none; }
+body:has(#session:not([hidden])) .hireling { --hire-y: calc(max(10px, env(safe-area-inset-bottom) - 12px) + 112px); }
+body:has(#task:not([hidden]) #say:not([hidden])) .hireling { --hire-y: calc(max(10px, env(safe-area-inset-bottom) - 12px) + 64px); }
+.horb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  border: 0.5px solid var(--hd-glass-edge);
+  background: var(--hd-glass-thick);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+}
+.horb img { width: 30px; height: 30px; object-fit: contain; }
+.horb:active { opacity: 0.6; }
+/* Open, its edge is a thin accent line that breathes while it hears or
+   speaks: alive, but no glow. */
+.horb.on { border: 1.5px solid var(--hd-accent-dim); }
+.horb[data-state="listening"], .horb[data-state="speaking"] { animation: hire-breathe 1.8s ease-in-out infinite; }
+@keyframes hire-breathe { 50% { border-color: var(--hd-accent-faint); } }
+#horblamp { position: absolute; right: -2px; top: -4px; }
+.hpanel {
+  width: min(360px, calc(100vw - 32px));
+  max-height: min(60dvh, 460px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 20px;
+  background: var(--hd-glass-thick);
+  border: 0.5px solid var(--hd-glass-edge);
+  -webkit-backdrop-filter: blur(24px) saturate(170%);
+  backdrop-filter: blur(24px) saturate(170%);
+  animation: sheet-up 0.28s var(--hd-spring);
+}
+.hhead { display: flex; align-items: center; gap: 10px; padding-left: 4px; }
+.hstate { flex: 1; min-width: 0; font: 600 14px/1.2 var(--hd-brand); color: var(--hd-text); }
+.hhead .icon { margin: -6px -6px -6px 0; }
+.hlocked { margin: 0; padding: 0 4px; font-size: 13px; color: var(--hd-waiting); }
+.hlines { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 0 4px; }
+.hline { margin: 0; font-size: 15px; line-height: 1.35; color: var(--hd-read); }
+.hline.you { align-self: flex-end; max-width: 85%; padding: 6px 10px; border-radius: 14px; background: var(--hd-hover); color: var(--hd-text); }
+.hline.note { font-size: 13px; color: var(--hd-dim); }
+.hheard { margin: 0; padding: 0 4px; font-size: 14px; font-style: italic; color: var(--hd-dim); text-align: right; }
+.hask { padding: 10px; border-radius: 14px; background: var(--hd-surface); }
+.hask p { margin: 0 0 10px; color: var(--hd-waiting); font-size: 15px; }
+.haskbtns, .hbtns { display: flex; gap: 8px; }
+.haskbtns .pill, .hbtns .pill { flex: 1; margin: 0; height: 38px; padding: 0 10px; font-size: 14px; }
+#hyes { background: var(--hd-accent); color: var(--hd-on-accent); }
+#hmic.off { color: var(--hd-dim); }
+.hsay { display: flex; gap: 8px; }
+.hsay input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 14px;
+  border: 0.5px solid var(--hd-key-side);
+  background: var(--hd-well);
+  color: inherit;
+  font: 16px/1.3 var(--hd-ui);
+  -webkit-appearance: none;
+  appearance: none;
+}
+.hsay input:focus { outline: none; border-color: var(--hd-accent-dim); }
+.hsay .pill { margin: 0; height: 38px; padding: 0 14px; font-size: 14px; }
+
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition-duration: 0.01ms !important; }
   .view.entering, .view.leaving, #screenbox, .sheet, .sheetbox { animation: none; }
-  .bone, #send .clip.busy, .ctop::before { animation: none; }
+  .bone, #send .clip.busy, .ctop::before, .horb, .hpanel { animation: none; }
   /* The runes stand still, cut and whole. */
   .lamp.working::before, .lamp.connecting::before, .fo-live-mark::before, .lamp.waiting::before { animation: none; clip-path: none; opacity: 1; }
   .lamp.working::after, .lamp.connecting::after, .fo-live-mark::after { display: none; }

@@ -221,10 +221,34 @@
   </div>
 </div>
 
+<div id="hireling" class="hireling" hidden>
+  <section id="hpanel" class="hpanel" role="dialog" aria-label="Hireling" hidden>
+    <div class="hhead">
+      <i id="hlamp" class="lamp"></i>
+      <span id="hstate" class="hstate">Opening</span>
+      <button id="hclose" class="icon" type="button" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+    </div>
+    <p id="hlocked" class="hlocked" hidden>The PC is locked, so desktop actions are off.</p>
+    <div id="hlines" class="hlines" hidden></div>
+    <p id="hheard" class="hheard" hidden></p>
+    <div id="hask" class="hask" hidden>
+      <p id="hasktext"></p>
+      <div class="haskbtns"><button id="hyes" class="pill" type="button">Yes</button><button id="hno" class="pill" type="button">No</button></div>
+    </div>
+    <div class="hbtns"><button id="hmic" class="pill" type="button" disabled>Mic on</button><button id="hhush" class="pill" type="button">Hush</button><button id="hstop" class="pill" type="button">Stop</button></div>
+    <form id="hsay" class="hsay">
+      <input id="hsaytext" placeholder="Type to the Hireling" autocomplete="off" autocapitalize="sentences" enterkeyhint="send" maxlength="2000">
+      <button type="submit" class="pill">Send</button>
+    </form>
+  </section>
+  <button id="horb" class="horb" type="button" aria-label="Talk to the Hireling"><img src="/stone.webp" alt="" width="30" height="30"><i id="horblamp" class="lamp" hidden></i></button>
+</div>
+
 <script src="/phonekey.js"></script>
 <script src="/ask.js"></script>
 <script src="/folio-cards.js"></script>
 <script src="/folio.js"></script>
+<script src="/hireling.js"></script>
 <script src="/app.js"></script>
 </body>
 </html>

@@ -1,0 +1,110 @@
+// The Hireling's pure parts: the PCM on the wire, the jitter buffer the
+// voice waits in, and the microphone's resampler.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const H = require('../public/hireling.js');
+const { Downsampler, FRAME } = require('../public/hireling-mic.js');
+
+test('pcm goes as s16le in base64url without padding, and back', () => {
+  const pcm = new Int16Array([0, 1, -1, 32767, -32768, 1234, -4321, 255, 256]);
+  const s = H.pcmToB64u(pcm);
+  assert.doesNotMatch(s, /[+/=]/);
+  const le = Buffer.alloc(pcm.length * 2);
+  pcm.forEach((v, i) => le.writeInt16LE(v, i * 2));
+  assert.strictEqual(s, le.toString('base64url'));
+  assert.deepStrictEqual([...H.b64uToPcm(s)], [...pcm]);
+  // A frame of 640 random samples, every length of padding a frame can need.
+  for (const n of [640, 641, 642]) {
+    const big = Int16Array.from({ length: n }, () => Math.floor(Math.random() * 65536) - 32768);
+    assert.deepStrictEqual([...H.b64uToPcm(H.pcmToB64u(big))], [...big]);
+  }
+});
+
+const pcm = (v, n = 960) => new Int16Array(n).fill(v);
+
+test('the jitter buffer puts frames back in order and drops what is late', () => {
+  const j = new H.Jitter();
+  assert.ok(j.push(2, pcm(2)));
+  assert.ok(j.push(0, pcm(0)));
+  assert.ok(j.push(1, pcm(1)));
+  assert.ok(!j.push(1, pcm(1)), 'a frame twice is kept once');
+  assert.strictEqual(j.ms(24000), 120);
+  assert.deepStrictEqual([j.take()[0], j.take()[0], j.take()[0]], [0, 1, 2]);
+  assert.strictEqual(j.take(), null);
+  assert.ok(!j.push(1, pcm(1)), 'a frame after its turn is late');
+  assert.ok(!j.push(-1, pcm(1)) && !j.push(1.5, pcm(1)) && !j.push(4, new Int16Array(0)));
+  assert.strictEqual(j.samples, 0);
+});
+
+test('a gap is waited for until the player is about to run dry', () => {
+  const j = new H.Jitter();
+  j.push(0, pcm(0));
+  j.push(2, pcm(2));
+  assert.strictEqual(j.take()[0], 0);
+  assert.strictEqual(j.take(), null, 'seq 1 may still come');
+  assert.strictEqual(j.take(true)[0], 2, 'given up on, the next one plays');
+  assert.ok(!j.push(1, pcm(1)), 'and 1 is late now');
+});
+
+test('the first frame to play is the lowest that came, not the first to come', () => {
+  const j = new H.Jitter();
+  j.push(7, pcm(7));
+  j.push(5, pcm(5));
+  j.push(6, pcm(6));
+  assert.deepStrictEqual([j.take()[0], j.take()[0], j.take()[0]], [5, 6, 7]);
+});
+
+test('a cut drops what waits and makes the rest of that voice late', () => {
+  const j = new H.Jitter();
+  for (const s of [10, 11, 12, 13]) j.push(s, pcm(s));
+  j.take();
+  j.cut();
+  assert.strictEqual(j.samples, 0);
+  assert.strictEqual(j.take(), null);
+  assert.ok(!j.push(12, pcm(12)), 'still on its way when it was cut');
+  assert.ok(j.push(14, pcm(14)), 'the next voice goes on counting');
+  assert.strictEqual(j.take()[0], 14);
+});
+
+test('a PC that counts from 0 again after a long voice is followed', () => {
+  const j = new H.Jitter();
+  for (let s = 0; s < 80; s++) j.push(s, pcm(1, 10));
+  while (j.take());
+  j.cut();
+  assert.ok(j.push(0, pcm(0)));
+  assert.ok(j.push(1, pcm(1)));
+  assert.deepStrictEqual([j.take()[0], j.take()[0]], [0, 1]);
+});
+
+test('the microphone goes down to 16 kHz in frames of 40 ms', () => {
+  const d = new Downsampler(48000);
+  const frames = [];
+  // One second of a steady half, in the 128 sample blocks a worklet gets.
+  for (let i = 0; i < 48000 / 128; i++) frames.push(...d.push(new Float32Array(128).fill(0.5)));
+  assert.strictEqual(FRAME, 640);
+  assert.strictEqual(frames.length, 25);
+  assert.ok(frames.every((f) => f.length === 640 && f.every((v) => v === 16384)));
+});
+
+test('the resampler interpolates across block edges', () => {
+  // A ramp at 44.1 kHz comes out as the same ramp, sampled 16000 times a second.
+  const d = new Downsampler(44100);
+  const out = [];
+  const total = 44100;
+  for (let at = 0; at < total; at += 128) {
+    const n = Math.min(128, total - at);
+    const block = Float32Array.from({ length: n }, (_, i) => (at + i) / total);
+    for (const f of d.push(block)) out.push(...f);
+  }
+  assert.ok(out.length >= 15360, 'whole frames only');
+  for (let k = 0; k < out.length; k += 97) {
+    const want = (k * (44100 / 16000)) / total;
+    assert.ok(Math.abs(out[k] / 0x7fff - want) < 0.0005, `sample ${k}`);
+  }
+  // Clipped, not wrapped.
+  const loud = new Downsampler(16000).push(new Float32Array(700).fill(2))[0];
+  assert.ok(loud.every((v) => v === 32767));
+  const low = new Downsampler(16000).push(new Float32Array(700).fill(-2))[0];
+  assert.ok(low.every((v) => v === -32768));
+});
