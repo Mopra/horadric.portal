@@ -1148,7 +1148,7 @@ function settingsLines(s, L) {
   }
   if (!lines.length) return [];
   const box = el('div', 'sheetinfo');
-  box.append(...lines, el('p', 'dim', 'Change the model on the PC, in its usage window.'));
+  box.append(...lines, el('p', 'dim', "Change this session's model on the PC."));
   return [box];
 }
 
@@ -1534,7 +1534,7 @@ function claudeSection(L) {
     }
     sec.append(b);
   }
-  sec.append(el('p', 'dim note', 'A switch of account moves every running session once its turn ends. A model applies to new sessions, and to running ones that did not pick their own.'));
+  sec.append(el('p', 'dim note', 'A switch of account moves every running session once its turn ends. The model is what new sessions start on.'));
   return sec;
 }
 
